@@ -62,3 +62,16 @@ The `@Schema` data types are manually defined zod schemas covering the fields
 each function needs — there is no vendor OpenAPI spec for the S3 API to
 generate from. `S3_OBJECT_CONTENT`'s `File` field reuses hercules' built-in
 `fileSchema`/`FILE` data type rather than inventing a bespoke one.
+
+## Testing locally
+
+Unit tests run with `npm test`. The integration tests run every function against a real
+S3-compatible server when `S3_TEST_ENDPOINT` is set:
+
+```sh
+docker run --rm -d --name s3-test -p 9190:9090 -e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=test-bucket adobe/s3mock
+S3_TEST_ENDPOINT=http://127.0.0.1:9190 npm test
+```
+
+`S3_TEST_BUCKET`, `S3_TEST_REGION`, `S3_TEST_ACCESS_KEY_ID` and `S3_TEST_SECRET_ACCESS_KEY` point the tests at
+another provider.
