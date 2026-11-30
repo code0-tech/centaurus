@@ -6,7 +6,7 @@ import { HubSpotDealDataType } from "./data_types/hubspotDeal.js"
 import { HubSpotCompanyDataType } from "./data_types/hubspotCompany.js"
 import { HubSpotNoteDataType } from "./data_types/hubspotNote.js"
 import { HubSpotSearchResultDataType } from "./data_types/hubspotSearchResult.js"
-import { HubSpotSearchFilterDataType } from "./data_types/hubspotSearchFilter.js"
+import { HubSpotSearchFilterDataType, HubSpotSearchOperatorDataType } from "./data_types/hubspotSearchFilter.js"
 import { HubSpotAssociationDataType } from "./data_types/hubspotAssociation.js"
 import { HubSpotWebhookEventDataType } from "./data_types/hubspotWebhookEvent.js"
 import { HubSpotContactCreatedWebhookPayloadDataType } from "./data_types/hubspotContactCreatedWebhookPayload.js"
@@ -53,6 +53,7 @@ action.registerDataTypeClass(HubSpotDealDataType)
 action.registerDataTypeClass(HubSpotCompanyDataType)
 action.registerDataTypeClass(HubSpotNoteDataType)
 action.registerDataTypeClass(HubSpotSearchResultDataType)
+action.registerDataTypeClass(HubSpotSearchOperatorDataType)
 action.registerDataTypeClass(HubSpotSearchFilterDataType)
 action.registerDataTypeClass(HubSpotAssociationDataType)
 action.registerDataTypeClass(HubSpotWebhookEventDataType)

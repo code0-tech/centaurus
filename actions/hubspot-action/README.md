@@ -92,7 +92,7 @@ Data-type builders, like the GLS `create*` utils:
 
 | Identifier | Signature | Description |
 |------------|-----------|-------------|
-| `hubspotCreateSearchFilter` | `(PropertyName, Operator, Value?, Values?, HighValue?): HUBSPOT_SEARCH_FILTER` | Build a search filter (`EQ`, `GT`, `IN`, `BETWEEN`, `CONTAINS_TOKEN`, ...). |
+| `hubspotCreateSearchFilter` | `(PropertyName, Operator: HUBSPOT_SEARCH_OPERATOR, Value?, Values?, HighValue?): HUBSPOT_SEARCH_FILTER` | Build a search filter; the operator (`EQ`, `GT`, `IN`, `BETWEEN`, `CONTAINS_TOKEN`, ...) is picked from a dropdown. |
 | `hubspotCreateAssociationType` | `(AssociationTypeId, AssociationCategory?): HUBSPOT_ASSOCIATION` | Build an association type or label for `hubspotAssociate`. |
 
 ## Data types
@@ -100,7 +100,7 @@ Data-type builders, like the GLS `create*` utils:
 - `HUBSPOT_CONTACT`, `HUBSPOT_DEAL`, `HUBSPOT_COMPANY`, `HUBSPOT_NOTE`: all
   share the SDK's `SimplePublicObject` envelope (`id`, `properties`,
   timestamps, `archived`).
-- `HUBSPOT_SEARCH_RESULT`, `HUBSPOT_SEARCH_FILTER`, `HUBSPOT_ASSOCIATION`.
+- `HUBSPOT_SEARCH_RESULT`, `HUBSPOT_SEARCH_FILTER`, `HUBSPOT_SEARCH_OPERATOR`, `HUBSPOT_ASSOCIATION`.
 - `HUBSPOT_WEBHOOK_EVENT` (a single change event) and one payload type per
   trigger (see [Triggers](#triggers)).
 
