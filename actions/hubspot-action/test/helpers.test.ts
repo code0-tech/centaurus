@@ -1,25 +1,14 @@
 import "reflect-metadata";
 import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createPropertyMap, parseProperties, verifyWebhookSignature } from "../src/helpers.js";
+import { parseProperties, verifyWebhookSignature } from "../src/helpers.js";
 import { HubSpotCreateSearchFilterFunction } from "../src/functions/utils/hubspotCreateSearchFilterFunction.js";
 import { HubSpotCreateAssociationTypeFunction } from "../src/functions/utils/hubspotCreateAssociationTypeFunction.js";
 import { HubSpotDealStageChangedWebhookPayloadSchema } from "../src/data_types/hubspotDealStageChangedWebhookPayload.js";
 import { HubSpotFormSubmittedWebhookPayloadSchema } from "../src/data_types/hubspotFormSubmittedWebhookPayload.js";
 
-describe("property maps", () => {
-    it("builds a map from parallel lists", () => {
-        expect(createPropertyMap(["firstname", "lifecyclestage"], ["Ada", "lead"])).toEqual({
-            firstname: "Ada",
-            lifecyclestage: "lead",
-        });
-    });
-
-    it("rejects lists of different length", () => {
-        expect(() => createPropertyMap(["a", "b"], ["1"])).toThrow();
-    });
-
-    it("accepts a property map object as well as a JSON string", () => {
+describe("properties", () => {
+    it("accepts a key/value object as well as a JSON string", () => {
         expect(parseProperties({ firstname: "Ada", amount: 42 })).toEqual({ firstname: "Ada", amount: "42" });
         expect(parseProperties('{"firstname":"Ada"}')).toEqual({ firstname: "Ada" });
     });

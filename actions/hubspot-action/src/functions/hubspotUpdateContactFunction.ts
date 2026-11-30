@@ -7,14 +7,14 @@ import { HubSpotContact } from "../data_types/hubspotContact.js";
 
 @Identifier("hubspotUpdateContact")
 @DisplayIcon("simple:hubspot")
-@Signature("(AccessToken: string, ContactId: string, Properties: HUBSPOT_PROPERTY_MAP): HUBSPOT_CONTACT")
+@Signature("(AccessToken: string, ContactId: string, Properties: OBJECT<{ [key: string]: string }>): HUBSPOT_CONTACT")
 @Name({ code: "en-US", content: "Update contact" })
 @DisplayMessage({ code: "en-US", content: "Update HubSpot contact ${ContactId}" })
-@Documentation({ code: "en-US", content: "Updates an existing HubSpot contact. Provide the properties to change as a property map." })
+@Documentation({ code: "en-US", content: "Updates an existing HubSpot contact. Provide the properties to change as key/value pairs (internal property name -> value)." })
 @Description({ code: "en-US", content: "Updates an existing HubSpot contact." })
 @Parameter({ runtimeName: "AccessToken", name: [{ code: "en-US", content: "Access token" }], description: [{ code: "en-US", content: "Private-app access token (Bearer) of the HubSpot account to use." }] })
 @Parameter({ runtimeName: "ContactId", name: [{ code: "en-US", content: "Contact id" }], description: [{ code: "en-US", content: "The HubSpot id of the contact to update." }] })
-@Parameter({ runtimeName: "Properties", name: [{ code: "en-US", content: "Properties" }], description: [{ code: "en-US", content: "Property map (see Create property map) of HubSpot contact properties to set." }] })
+@Parameter({ runtimeName: "Properties", name: [{ code: "en-US", content: "Properties" }], description: [{ code: "en-US", content: "Contact properties to set as key/value pairs: internal property name -> value (e.g. lifecyclestage -> customer)." }] })
 export class HubSpotUpdateContactFunction {
     async run(_context: FunctionContext, AccessToken: string, ContactId: string, Properties: PropertiesInput): Promise<HubSpotContact> {
         try {

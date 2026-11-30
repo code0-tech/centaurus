@@ -8,13 +8,13 @@ import { HubSpotNote, HubSpotNoteSchema } from "./data_types/hubspotNote.js";
 import { HubSpotSearchResult, HubSpotSearchResultSchema } from "./data_types/hubspotSearchResult.js";
 import { HubSpotAssociation, HubSpotAssociationSchema } from "./data_types/hubspotAssociation.js";
 import { HubSpotSearchFilter, HubSpotSearchFilterSchema } from "./data_types/hubspotSearchFilter.js";
-import { HubSpotPropertyMap } from "./data_types/hubspotPropertyMap.js";
 
 /**
- * Extra properties as passed by a flow: normally a `HUBSPOT_PROPERTY_MAP`
- * object, but a JSON object string is accepted as well.
+ * Extra properties as passed by a flow: normally an `OBJECT` of key/value
+ * pairs (internal property name -> value), but a JSON object string is
+ * accepted as well.
  */
-export type PropertiesInput = HubSpotPropertyMap | Record<string, unknown> | string | null | undefined;
+export type PropertiesInput = Record<string, unknown> | string | null | undefined;
 
 /**
  * Builds an authenticated HubSpot API client from the private-app access
@@ -35,8 +35,8 @@ export function getClient(accessToken: string): Client {
 /**
  * Normalises extra properties into a flat HubSpot property map. HubSpot CRM
  * properties are a dynamic bag of key/value pairs, so functions accept them as
- * a `HUBSPOT_PROPERTY_MAP` (see `hubspotCreatePropertyMap`) or, for
- * convenience, a JSON object string (e.g. `{"firstname":"Ada"}`). Values are
+ * an `OBJECT<{ [key: string]: string }>` or, for convenience, a JSON object
+ * string (e.g. `{"firstname":"Ada"}`). Values are
  * coerced to strings, which is what the HubSpot API expects.
  */
 export function parseProperties(
@@ -67,28 +67,6 @@ export function parseProperties(
         if (value === null || value === undefined) continue;
         out[key] = typeof value === "string" ? value : String(value);
     }
-    return out;
-}
-
-/** Builds a property map from two parallel lists of property names and values. */
-export function createPropertyMap(names: string[], values: string[]): HubSpotPropertyMap {
-    if (!Array.isArray(names) || !Array.isArray(values)) {
-        throw new RuntimeError("INVALID_HUBSPOT_PROPERTIES", "Names and values must be lists.");
-    }
-    if (names.length !== values.length) {
-        throw new RuntimeError(
-            "INVALID_HUBSPOT_PROPERTIES",
-            `Got ${names.length} property names but ${values.length} values; both lists must have the same length.`
-        );
-    }
-    const out: HubSpotPropertyMap = {};
-    names.forEach((name, i) => {
-        if (!name) {
-            throw new RuntimeError("INVALID_HUBSPOT_PROPERTIES", `Property name at position ${i} is empty.`);
-        }
-        const value = values[i];
-        out[name] = value === null || value === undefined ? "" : String(value);
-    });
     return out;
 }
 

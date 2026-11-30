@@ -81,8 +81,10 @@ with `JSON.stringify`. This matches the compact JSON HubSpot sends.
 | `hubspotSearchObjects` | `(AccessToken, ObjectType, Filters, Query?, Properties?, Limit?): HUBSPOT_SEARCH_RESULT` | CRM search; all filters must match (AND). |
 | `hubspotVerifyWebhookSignature` | `(ClientSecret, Input, RequestUrl?): BOOLEAN` | Validate the signature of an inbound HubSpot webhook. |
 
-`Properties` is a `HUBSPOT_PROPERTY_MAP`. A JSON object string is accepted as
-well, for backwards compatibility.
+`Properties` is an `OBJECT<{ [key: string]: string }>`: key/value pairs of
+internal HubSpot property name and value, e.g. `dealstage` → `closedwon`,
+`amount` → `1500`. All values are text. A JSON object string is accepted as
+well.
 
 ### Utils
 
@@ -90,7 +92,6 @@ Data-type builders, like the GLS `create*` utils:
 
 | Identifier | Signature | Description |
 |------------|-----------|-------------|
-| `hubspotCreatePropertyMap` | `(Names: LIST<TEXT>, Values: LIST<TEXT>): HUBSPOT_PROPERTY_MAP` | Build a property map from parallel name/value lists. |
 | `hubspotCreateSearchFilter` | `(PropertyName, Operator, Value?, Values?, HighValue?): HUBSPOT_SEARCH_FILTER` | Build a search filter (`EQ`, `GT`, `IN`, `BETWEEN`, `CONTAINS_TOKEN`, ...). |
 | `hubspotCreateAssociationType` | `(AssociationTypeId, AssociationCategory?): HUBSPOT_ASSOCIATION` | Build an association type or label for `hubspotAssociate`. |
 
@@ -99,8 +100,7 @@ Data-type builders, like the GLS `create*` utils:
 - `HUBSPOT_CONTACT`, `HUBSPOT_DEAL`, `HUBSPOT_COMPANY`, `HUBSPOT_NOTE`: all
   share the SDK's `SimplePublicObject` envelope (`id`, `properties`,
   timestamps, `archived`).
-- `HUBSPOT_SEARCH_RESULT`, `HUBSPOT_SEARCH_FILTER`, `HUBSPOT_ASSOCIATION`,
-  `HUBSPOT_PROPERTY_MAP`.
+- `HUBSPOT_SEARCH_RESULT`, `HUBSPOT_SEARCH_FILTER`, `HUBSPOT_ASSOCIATION`.
 - `HUBSPOT_WEBHOOK_EVENT` (a single change event) and one payload type per
   trigger (see [Triggers](#triggers)).
 
