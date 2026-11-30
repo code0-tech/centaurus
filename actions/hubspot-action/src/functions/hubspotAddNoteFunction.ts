@@ -7,7 +7,7 @@ import { HubSpotNote } from "../data_types/hubspotNote.js";
 
 @Identifier("hubspotAddNote")
 @DisplayIcon("simple:hubspot")
-@Signature("(AccessToken: string, ObjectType: string, ObjectId: string, Body: string, Properties?: OBJECT<{ [key: string]: string }>): HUBSPOT_NOTE")
+@Signature("(AccessToken: string, ObjectType: string, ObjectId: string, Body: string, Properties?: OBJECT<{ [key: string]: string | number | boolean }>): HUBSPOT_NOTE")
 @Name({ code: "en-US", content: "Add note" })
 @DisplayMessage({ code: "en-US", content: "Add HubSpot note to ${ObjectType} ${ObjectId}" })
 @Documentation({ code: "en-US", content: "Creates a HubSpot note with the given body and attaches it to a CRM object (e.g. a contact, deal or company) using the default note association. The note timestamp defaults to now. Extra note properties may be passed as key/value pairs (internal property name -> value)." })

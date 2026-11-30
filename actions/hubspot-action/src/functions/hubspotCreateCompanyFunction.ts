@@ -7,7 +7,7 @@ import { HubSpotCompany } from "../data_types/hubspotCompany.js";
 
 @Identifier("hubspotCreateCompany")
 @DisplayIcon("simple:hubspot")
-@Signature("(AccessToken: string, Name: string, Properties?: OBJECT<{ [key: string]: string }>): HUBSPOT_COMPANY")
+@Signature("(AccessToken: string, Name: string, Properties?: OBJECT<{ [key: string]: string | number | boolean }>): HUBSPOT_COMPANY")
 @Name({ code: "en-US", content: "Create company" })
 @DisplayMessage({ code: "en-US", content: "Create HubSpot company ${Name}" })
 @Documentation({ code: "en-US", content: "Creates a new HubSpot company. Pass additional properties (e.g. domain, industry) as key/value pairs (internal property name -> value)." })

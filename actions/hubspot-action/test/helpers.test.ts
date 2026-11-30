@@ -9,7 +9,11 @@ import { HubSpotFormSubmittedWebhookPayloadSchema } from "../src/data_types/hubs
 
 describe("properties", () => {
     it("accepts a key/value object as well as a JSON string", () => {
-        expect(parseProperties({ firstname: "Ada", amount: 42 })).toEqual({ firstname: "Ada", amount: "42" });
+        expect(parseProperties({ firstname: "Ada", amount: 42, hs_is_closed: true })).toEqual({
+            firstname: "Ada",
+            amount: "42",
+            hs_is_closed: "true",
+        });
         expect(parseProperties('{"firstname":"Ada"}')).toEqual({ firstname: "Ada" });
     });
 });

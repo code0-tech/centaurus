@@ -7,7 +7,7 @@ import { HubSpotContact } from "../data_types/hubspotContact.js";
 
 @Identifier("hubspotCreateContact")
 @DisplayIcon("simple:hubspot")
-@Signature("(AccessToken: string, Email: string, Properties?: OBJECT<{ [key: string]: string }>): HUBSPOT_CONTACT")
+@Signature("(AccessToken: string, Email: string, Properties?: OBJECT<{ [key: string]: string | number | boolean }>): HUBSPOT_CONTACT")
 @Name({ code: "en-US", content: "Create contact" })
 @DisplayMessage({ code: "en-US", content: "Create HubSpot contact ${Email}" })
 @Documentation({ code: "en-US", content: "Creates a new contact in HubSpot with the given email. Pass additional properties as key/value pairs (e.g. firstname -> Ada)." })

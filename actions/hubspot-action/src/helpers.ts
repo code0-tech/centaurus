@@ -35,7 +35,7 @@ export function getClient(accessToken: string): Client {
 /**
  * Normalises extra properties into a flat HubSpot property map. HubSpot CRM
  * properties are a dynamic bag of key/value pairs, so functions accept them as
- * an `OBJECT<{ [key: string]: string }>` or, for convenience, a JSON object
+ * an `OBJECT<{ [key: string]: string | number | boolean }>` or, for convenience, a JSON object
  * string (e.g. `{"firstname":"Ada"}`). Values are
  * coerced to strings, which is what the HubSpot API expects.
  */

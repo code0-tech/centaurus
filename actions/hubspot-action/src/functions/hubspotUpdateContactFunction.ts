@@ -7,7 +7,7 @@ import { HubSpotContact } from "../data_types/hubspotContact.js";
 
 @Identifier("hubspotUpdateContact")
 @DisplayIcon("simple:hubspot")
-@Signature("(AccessToken: string, ContactId: string, Properties: OBJECT<{ [key: string]: string }>): HUBSPOT_CONTACT")
+@Signature("(AccessToken: string, ContactId: string, Properties: OBJECT<{ [key: string]: string | number | boolean }>): HUBSPOT_CONTACT")
 @Name({ code: "en-US", content: "Update contact" })
 @DisplayMessage({ code: "en-US", content: "Update HubSpot contact ${ContactId}" })
 @Documentation({ code: "en-US", content: "Updates an existing HubSpot contact. Provide the properties to change as key/value pairs (internal property name -> value)." })

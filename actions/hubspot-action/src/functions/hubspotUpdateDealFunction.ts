@@ -7,7 +7,7 @@ import { HubSpotDeal } from "../data_types/hubspotDeal.js";
 
 @Identifier("hubspotUpdateDeal")
 @DisplayIcon("simple:hubspot")
-@Signature("(AccessToken: string, DealId: string, Properties: OBJECT<{ [key: string]: string }>): HUBSPOT_DEAL")
+@Signature("(AccessToken: string, DealId: string, Properties: OBJECT<{ [key: string]: string | number | boolean }>): HUBSPOT_DEAL")
 @Name({ code: "en-US", content: "Update deal" })
 @DisplayMessage({ code: "en-US", content: "Update HubSpot deal ${DealId}" })
 @Documentation({ code: "en-US", content: "Updates an existing HubSpot deal. Provide the properties to change (e.g. dealstage, amount) as key/value pairs (internal property name -> value)." })

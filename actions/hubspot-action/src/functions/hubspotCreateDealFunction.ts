@@ -7,7 +7,7 @@ import { HubSpotDeal } from "../data_types/hubspotDeal.js";
 
 @Identifier("hubspotCreateDeal")
 @DisplayIcon("simple:hubspot")
-@Signature("(AccessToken: string, Name: string, Pipeline: string, Stage: string, Amount?: string, Properties?: OBJECT<{ [key: string]: string }>): HUBSPOT_DEAL")
+@Signature("(AccessToken: string, Name: string, Pipeline: string, Stage: string, Amount?: string, Properties?: OBJECT<{ [key: string]: string | number | boolean }>): HUBSPOT_DEAL")
 @Name({ code: "en-US", content: "Create deal" })
 @DisplayMessage({ code: "en-US", content: "Create HubSpot deal ${Name}" })
 @Documentation({ code: "en-US", content: "Creates a new HubSpot deal in the given pipeline and stage. Amount and extra properties are optional." })

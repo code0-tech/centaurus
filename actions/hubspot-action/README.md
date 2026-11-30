@@ -81,10 +81,10 @@ with `JSON.stringify`. This matches the compact JSON HubSpot sends.
 | `hubspotSearchObjects` | `(AccessToken, ObjectType, Filters, Query?, Properties?, Limit?): HUBSPOT_SEARCH_RESULT` | CRM search; all filters must match (AND). |
 | `hubspotVerifyWebhookSignature` | `(ClientSecret, Input, RequestUrl?): BOOLEAN` | Validate the signature of an inbound HubSpot webhook. |
 
-`Properties` is an `OBJECT<{ [key: string]: string }>`: key/value pairs of
-internal HubSpot property name and value, e.g. `dealstage` → `closedwon`,
-`amount` → `1500`. All values are text. A JSON object string is accepted as
-well.
+`Properties` is an `OBJECT<{ [key: string]: string | number | boolean }>`:
+key/value pairs of internal HubSpot property name and value, e.g. `dealstage`
+→ `closedwon`, `amount` → `1500`. Values may be text, numbers or booleans; they
+are sent to HubSpot as text. A JSON object string is accepted as well.
 
 ### Utils
 
