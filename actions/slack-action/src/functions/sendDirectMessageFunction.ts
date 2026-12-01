@@ -32,7 +32,7 @@ const CODE = "SLACK_SEND_DIRECT_MESSAGE_FAILED";
 @Parameter(BOT_TOKEN_PARAMETER)
 @Parameter({
     runtimeName: "user",
-    name: [{ code: "en-US", content: "User" }],
+    name: [{ code: "en-US", content: "User ID" }],
     description: [
         {
             code: "en-US",

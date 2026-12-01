@@ -13,6 +13,7 @@ import {
 import { getSlackClient, resolveUserId, toRuntimeError } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { parseSlackChannel, SlackChannel } from "../data_types/slackChannel.js";
+import { CHANNEL_ID_PARAMETER } from "./messageParameters.js";
 
 const CODE = "SLACK_INVITE_TO_CHANNEL_FAILED";
 
@@ -28,14 +29,10 @@ const CODE = "SLACK_INVITE_TO_CHANNEL_FAILED";
 })
 @Description({ code: "en-US", content: "Invites a user to a Slack channel." })
 @Parameter(BOT_TOKEN_PARAMETER)
-@Parameter({
-    runtimeName: "channelId",
-    name: [{ code: "en-US", content: "Channel ID" }],
-    description: [{ code: "en-US", content: "The ID of the channel to invite into." }],
-})
+@Parameter(CHANNEL_ID_PARAMETER)
 @Parameter({
     runtimeName: "user",
-    name: [{ code: "en-US", content: "User" }],
+    name: [{ code: "en-US", content: "User ID" }],
     description: [
         {
             code: "en-US",

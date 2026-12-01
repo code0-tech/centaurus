@@ -11,7 +11,7 @@ import {
 } from "@code0-tech/hercules";
 import { getSlackClient, toRuntimeError, toMessageTs } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
-import { MESSAGE_ID_DESCRIPTION } from "./messageParameters.js";
+import { CHANNEL_ID_PARAMETER, MESSAGE_ID_DESCRIPTION } from "./messageParameters.js";
 
 const CODE = "SLACK_DELETE_MESSAGE_FAILED";
 
@@ -27,11 +27,7 @@ const CODE = "SLACK_DELETE_MESSAGE_FAILED";
 })
 @Description({ code: "en-US", content: "Deletes a Slack message the app posted." })
 @Parameter(BOT_TOKEN_PARAMETER)
-@Parameter({
-    runtimeName: "channelId",
-    name: [{ code: "en-US", content: "Channel ID" }],
-    description: [{ code: "en-US", content: "The ID of the channel holding the message." }],
-})
+@Parameter(CHANNEL_ID_PARAMETER)
 @Parameter({
     runtimeName: "messageId",
     name: [{ code: "en-US", content: "Message ID" }],

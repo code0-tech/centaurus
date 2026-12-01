@@ -13,7 +13,7 @@ import { buildMessageContent, getSlackClient, toRuntimeError } from "../helpers.
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { SlackEmbed } from "../data_types/slackEmbed.js";
 import { parseSlackMessage, SlackMessage } from "../data_types/slackMessage.js";
-import { EMBED_PARAMETER, TEXT_PARAMETER } from "./messageParameters.js";
+import { CHANNEL_ID_PARAMETER, EMBED_PARAMETER, TEXT_PARAMETER } from "./messageParameters.js";
 
 @Identifier("slackPostMessage")
 @DisplayIcon("tabler:brand-slack")
@@ -27,11 +27,7 @@ import { EMBED_PARAMETER, TEXT_PARAMETER } from "./messageParameters.js";
 })
 @Description({ code: "en-US", content: "Posts a message to a Slack channel." })
 @Parameter(BOT_TOKEN_PARAMETER)
-@Parameter({
-    runtimeName: "channelId",
-    name: [{ code: "en-US", content: "Channel ID" }],
-    description: [{ code: "en-US", content: "The ID of the channel, private group or DM to post to (e.g. C0123456789)." }],
-})
+@Parameter(CHANNEL_ID_PARAMETER)
 @Parameter(TEXT_PARAMETER)
 @Parameter(EMBED_PARAMETER)
 export class PostMessageFunction {

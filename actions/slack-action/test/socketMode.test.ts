@@ -5,6 +5,8 @@ import type { ActionFlow } from "@code0-tech/tucana/aquila";
 import { constructValue } from "@code0-tech/tucana/helpers";
 import { describe, expect, it, vi } from "vitest";
 import {
+    matchesFilters,
+    normalizeCommand,
     normalizeMessageTs,
     routeDelivery,
     SlackSocketClient,
@@ -18,7 +20,8 @@ const flow = (
     appToken: string | undefined,
     type: string,
     channelId?: string,
-    messageId?: string
+    messageId?: string,
+    command?: string
 ): ActionFlow =>
     ({
         flowId: BigInt(flowId),
@@ -30,6 +33,7 @@ const flow = (
                 : [{ flowSettingId: "appToken", value: constructValue(appToken) }]),
             ...(channelId === undefined ? [] : [{ flowSettingId: "channelId", value: constructValue(channelId) }]),
             ...(messageId === undefined ? [] : [{ flowSettingId: "messageId", value: constructValue(messageId) }]),
+            ...(command === undefined ? [] : [{ flowSettingId: "command", value: constructValue(command) }]),
         ],
     }) as unknown as ActionFlow;
 
@@ -91,9 +95,10 @@ describe("routeDelivery", () => {
             flowType: "SlackChannelCreated",
             channel: "C4",
         });
-        expect(routeDelivery("slash_commands", { command: "/deploy", channel_id: "C5" })).toEqual({
+        expect(routeDelivery("slash_commands", { command: "/Deploy", channel_id: "C5" })).toEqual({
             flowType: "SlackSlashCommand",
             channel: "C5",
+            command: "/deploy",
         });
     });
 
@@ -243,5 +248,37 @@ describe("SlackSocketManager", () => {
 
         await vi.waitFor(() => expect(action.fire).toHaveBeenCalledOnce());
         expect(action.fire).toHaveBeenCalledWith(20n, { command: "/deploy", channel_id: "C1" });
+    });
+    it("only fires slash command flows whose command setting matches", async () => {
+        const action = fakeAction([
+            flow(10, "xapp-one", "SlackSlashCommand", undefined, undefined, "deploy"),
+            flow(20, "xapp-one", "SlackSlashCommand", undefined, undefined, "/status"),
+            flow(30, "xapp-one", "SlackSlashCommand"),
+        ]);
+        const manager = new SlackSocketManager(action, fakeClients().createClient);
+
+        await manager.handle("xapp-one", {
+            ack: vi.fn(async () => undefined),
+            type: "slash_commands",
+            body: { command: "/deploy", channel_id: "C1" },
+        });
+
+        expect(action.fire).toHaveBeenCalledTimes(2);
+        expect(action.fire).toHaveBeenCalledWith(10n, expect.anything());
+        expect(action.fire).toHaveBeenCalledWith(30n, expect.anything());
+    });
+});
+
+describe("command filter", () => {
+    it("normalizes the leading slash and case", () => {
+        expect(normalizeCommand("Deploy")).toBe("/deploy");
+        expect(normalizeCommand(" /deploy ")).toBe("/deploy");
+    });
+
+    it("lets every command through when no command is set", () => {
+        const route = { flowType: "SlackSlashCommand", command: "/deploy" };
+        expect(matchesFilters(flow(1, "xapp", "SlackSlashCommand"), route)).toBe(true);
+        expect(matchesFilters(flow(1, "xapp", "SlackSlashCommand", undefined, undefined, "/DEPLOY"), route)).toBe(true);
+        expect(matchesFilters(flow(1, "xapp", "SlackSlashCommand", undefined, undefined, "/status"), route)).toBe(false);
     });
 });

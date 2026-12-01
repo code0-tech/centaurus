@@ -40,6 +40,14 @@ export interface SlackDeliveryRoute {
     channel?: string;
     /** The timestamp of the message a reaction was added to. */
     messageTs?: string;
+    /** The invoked slash command, normalized by {@link normalizeCommand}. */
+    command?: string;
+}
+
+/** Lowercases a slash command and adds the leading slash, so `Deploy` matches `/deploy`. */
+export function normalizeCommand(value: string): string {
+    const command = value.trim().toLowerCase();
+    return command.startsWith("/") ? command : `/${command}`;
 }
 
 /**
@@ -48,7 +56,11 @@ export interface SlackDeliveryRoute {
  */
 export function routeDelivery(type: string, body: SlackSocketDelivery["body"]): SlackDeliveryRoute | undefined {
     if (type === "slash_commands") {
-        return { flowType: "SlackSlashCommand", channel: body?.channel_id };
+        return {
+            flowType: "SlackSlashCommand",
+            channel: body?.channel_id,
+            command: typeof body?.command === "string" ? normalizeCommand(body.command) : undefined,
+        };
     }
     if (type !== "events_api") {
         return undefined;
@@ -128,10 +140,20 @@ export function messageFilter(flow: ActionFlow): string | undefined {
     return value === undefined ? undefined : normalizeMessageTs(value);
 }
 
+/** The optional `command` setting of a flow, normalized, or `undefined` for "every command". */
+export function commandFilter(flow: ActionFlow): string | undefined {
+    const value = textSetting(flow, "command");
+    return value === undefined ? undefined : normalizeCommand(value);
+}
+
 /** Whether a flow's filter settings let a delivery through. */
 export function matchesFilters(flow: ActionFlow, route: SlackDeliveryRoute): boolean {
     const channel = channelFilter(flow);
     if (channel && channel !== route.channel) {
+        return false;
+    }
+    const command = commandFilter(flow);
+    if (command && command !== route.command) {
         return false;
     }
     const messageTs = messageFilter(flow);

@@ -13,7 +13,7 @@ import { buildMessageContent, getSlackClient, toRuntimeError, toMessageTs } from
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { SlackEmbed } from "../data_types/slackEmbed.js";
 import { parseSlackMessage, SlackMessage } from "../data_types/slackMessage.js";
-import { EMBED_PARAMETER, MESSAGE_ID_DESCRIPTION, TEXT_PARAMETER } from "./messageParameters.js";
+import { CHANNEL_ID_PARAMETER, EMBED_PARAMETER, MESSAGE_ID_DESCRIPTION, TEXT_PARAMETER } from "./messageParameters.js";
 
 const CODE = "SLACK_REPLY_IN_THREAD_FAILED";
 
@@ -31,11 +31,7 @@ const CODE = "SLACK_REPLY_IN_THREAD_FAILED";
 })
 @Description({ code: "en-US", content: "Replies to a Slack message in its thread." })
 @Parameter(BOT_TOKEN_PARAMETER)
-@Parameter({
-    runtimeName: "channelId",
-    name: [{ code: "en-US", content: "Channel ID" }],
-    description: [{ code: "en-US", content: "The ID of the channel holding the parent message." }],
-})
+@Parameter(CHANNEL_ID_PARAMETER)
 @Parameter({
     runtimeName: "parentMessageId",
     name: [{ code: "en-US", content: "Parent message ID" }],

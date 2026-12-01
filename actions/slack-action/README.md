@@ -99,7 +99,14 @@ for reactions to one message, e.g. an approval request. Paste the message link
 from Slack (*Copy link*) or enter its ID (`1712345678.123456`, the dot is optional); the link is
 converted to the ID.
 
-### Replying to slash commands
+### Slash commands
+
+Slash commands are registered in the Slack app, not in the flow (see step 4 of
+*Setting up the Slack app* below). Every command of the app triggers
+`SlackSlashCommand`; set its optional **Command** setting (e.g. `/deploy`, the
+slash is optional and case does not matter) to react to one command only.
+
+#### Replying to slash commands
 
 The command is acknowledged immediately without a visible reply. Reply from the
 flow with `slackPostMessage` into `channel_id`, or post to the payload's
@@ -113,7 +120,8 @@ flow with `slackPostMessage` into `channel_id`, or post to the payload's
 3. **Events**: under *Event Subscriptions*, enable events and subscribe to the bot
    events you use (`message.channels`, `app_mention`, `reaction_added`,
    `channel_created`). With Socket Mode enabled no Request URL is asked for.
-4. **Slash commands**: create them under *Slash Commands*; no Request URL is
+4. **Slash commands**: create each command under *Slash Commands* → *Create New
+   Command* (command, short description, optional usage hint); no Request URL is
    needed either.
 5. Reinstall the app to the workspace after changing scopes or events.
 

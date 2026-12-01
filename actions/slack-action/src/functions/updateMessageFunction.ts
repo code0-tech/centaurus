@@ -13,7 +13,7 @@ import { buildMessageContent, getSlackClient, toRuntimeError, toMessageTs } from
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { SlackEmbed } from "../data_types/slackEmbed.js";
 import { parseSlackMessage, SlackMessage } from "../data_types/slackMessage.js";
-import { EMBED_PARAMETER, MESSAGE_ID_DESCRIPTION, TEXT_PARAMETER } from "./messageParameters.js";
+import { CHANNEL_ID_PARAMETER, EMBED_PARAMETER, MESSAGE_ID_DESCRIPTION, TEXT_PARAMETER } from "./messageParameters.js";
 
 const CODE = "SLACK_UPDATE_MESSAGE_FAILED";
 
@@ -29,11 +29,7 @@ const CODE = "SLACK_UPDATE_MESSAGE_FAILED";
 })
 @Description({ code: "en-US", content: "Updates a Slack message the app posted." })
 @Parameter(BOT_TOKEN_PARAMETER)
-@Parameter({
-    runtimeName: "channelId",
-    name: [{ code: "en-US", content: "Channel ID" }],
-    description: [{ code: "en-US", content: "The ID of the channel holding the message." }],
-})
+@Parameter(CHANNEL_ID_PARAMETER)
 @Parameter({
     runtimeName: "messageId",
     name: [{ code: "en-US", content: "Message ID" }],

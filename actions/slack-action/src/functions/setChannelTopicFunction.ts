@@ -13,6 +13,7 @@ import {
 import { getSlackClient, toRuntimeError } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { parseSlackChannel, SlackChannel } from "../data_types/slackChannel.js";
+import { CHANNEL_ID_PARAMETER } from "./messageParameters.js";
 
 @Identifier("slackSetChannelTopic")
 @DisplayIcon("tabler:brand-slack")
@@ -26,11 +27,7 @@ import { parseSlackChannel, SlackChannel } from "../data_types/slackChannel.js";
 })
 @Description({ code: "en-US", content: "Sets the topic of a Slack channel." })
 @Parameter(BOT_TOKEN_PARAMETER)
-@Parameter({
-    runtimeName: "channelId",
-    name: [{ code: "en-US", content: "Channel ID" }],
-    description: [{ code: "en-US", content: "The ID of the channel whose topic to set." }],
-})
+@Parameter(CHANNEL_ID_PARAMETER)
 @Parameter({
     runtimeName: "topic",
     name: [{ code: "en-US", content: "Topic" }],

@@ -1,4 +1,16 @@
-/** Parameters shared by the functions that post or update a message. */
+/** Parameters shared by several functions, so they read the same everywhere. */
+
+export const CHANNEL_ID_PARAMETER = {
+    runtimeName: "channelId",
+    name: [{ code: "en-US", content: "Channel ID" }],
+    description: [
+        {
+            code: "en-US",
+            content:
+                "The ID of the Slack channel, e.g. C0123456789. Find it in Slack under the channel name → About, or take it from a Slack trigger.",
+        },
+    ],
+};
 
 export const TEXT_PARAMETER = {
     runtimeName: "text",

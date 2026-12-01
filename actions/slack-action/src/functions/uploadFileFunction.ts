@@ -14,6 +14,7 @@ import {
 import { getSlackClient, toRuntimeError } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { parseSlackFile, SlackFile } from "../data_types/slackFile.js";
+import { CHANNEL_ID_PARAMETER } from "./messageParameters.js";
 
 @Identifier("slackUploadFile")
 @DisplayIcon("tabler:brand-slack")
@@ -27,11 +28,7 @@ import { parseSlackFile, SlackFile } from "../data_types/slackFile.js";
 })
 @Description({ code: "en-US", content: "Uploads a file and shares it into a Slack channel." })
 @Parameter(BOT_TOKEN_PARAMETER)
-@Parameter({
-    runtimeName: "channelId",
-    name: [{ code: "en-US", content: "Channel ID" }],
-    description: [{ code: "en-US", content: "The ID of the channel to share the file into." }],
-})
+@Parameter(CHANNEL_ID_PARAMETER)
 @Parameter({
     runtimeName: "file",
     name: [{ code: "en-US", content: "File" }],
