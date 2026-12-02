@@ -31,6 +31,7 @@ include:
   - github-action
   - ai-action
   - discord-action
+  - slack-action
   - notion-action
 
 .rust-actions:
