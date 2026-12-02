@@ -32,6 +32,7 @@ include:
   - ai-action
   - discord-action
   - slack-action
+  - notion-action
 
 .rust-actions:
   - cron-action
