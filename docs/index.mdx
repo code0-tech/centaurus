@@ -1,0 +1,46 @@
+---
+title: Centaurus
+description: The actions that connect CodeZero flows to other services
+---
+
+Centaurus is the monorepo for all actions built by [code0](https://github.com/code0-tech).
+
+An action is a small service that adds new nodes and events to your flows. It connects to your runtime, registers
+everything it can do, and waits for your flows to call it. Every action lives in its own folder under
+[`actions/`](https://github.com/code0-tech/centaurus/tree/main/actions) and runs as its own container, so you only run
+the actions you actually use.
+
+## Available actions
+
+| Action | What it does |
+|--------|--------------|
+| [AI](https://github.com/code0-tech/centaurus/tree/main/actions/ai-action) | AI agents that use your models, flows and MCP servers as tools. |
+| [Cron](https://github.com/code0-tech/centaurus/tree/main/actions/cron-action) | Starts flows on a cron schedule. |
+| [Discord](https://github.com/code0-tech/centaurus/tree/main/actions/discord-action) | Sends and manages messages, reactions and roles, and reacts to Discord events. |
+| [GitHub](https://github.com/code0-tech/centaurus/tree/main/actions/github-action) | Manages issues, pull requests, reviews, labels, releases and repositories, and reacts to GitHub webhooks. |
+| [GLS](https://github.com/code0-tech/centaurus/tree/main/actions/gls-action) | Creates, validates, cancels, reprints and reports shipments through the GLS ShipIt API. |
+| [MCP](https://github.com/code0-tech/centaurus/tree/main/actions/mcp-action) | Exposes every flow connected to it as an MCP tool. |
+| [Notion](https://github.com/code0-tech/centaurus/tree/main/actions/notion-action) | Reads and writes pages, queries databases, searches and polls for changes. |
+| [REST](https://github.com/code0-tech/centaurus/tree/main/actions/rest-action) | Starts flows from incoming HTTP requests. |
+| [Shopify](https://github.com/code0-tech/centaurus/tree/main/actions/shopify-action) | Reacts to order, fulfillment and refund webhooks from a Shopify store. |
+| [Shopware](https://github.com/code0-tech/centaurus/tree/main/actions/shopware-action) | Reacts to order placed, paid and cancelled webhooks from a Shopware store. |
+| [SMTP](https://github.com/code0-tech/centaurus/tree/main/actions/smtp-action) | Sends emails through any SMTP server. |
+| [Stripe](https://github.com/code0-tech/centaurus/tree/main/actions/stripe-action) | Manages customers, payment intents and refunds, and reacts to Stripe webhooks. |
+| [Twilio](https://github.com/code0-tech/centaurus/tree/main/actions/twilio-action) | Sends SMS, MMS and channel messages such as WhatsApp through the Twilio Messages API. |
+| [WooCommerce](https://github.com/code0-tech/centaurus/tree/main/actions/woocommerce-action) | Reacts to order created and updated webhooks from a WooCommerce store. |
+
+## Running an action
+
+Clone the repository and build the action you want. Replace `<action-name>` with the folder name of the action, for
+example `gls-action`:
+
+```bash
+git clone https://github.com/code0-tech/centaurus.git
+cd centaurus/actions/<action-name>
+docker build -t <action-name> .
+```
+
+CI also publishes an image for every build to `ghcr.io/code0-tech/centaurus/ci-builds/<action-name>`.
+
+Start the container next to your runtime and pass the address of your runtime, the auth token and any settings the
+action needs, such as API keys, as environment variables. The action's folder shows which variables it reads.
