@@ -3,10 +3,6 @@
   "description": "Monorepo for CodeZero actions",
   "root": true,
   "pages": [
-    "---Introduction---",
-    "index",
-    "installation",
-    "---Actions---",
-    "...Actions"
+    "index"
   ]
 }
