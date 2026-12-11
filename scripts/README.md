@@ -72,3 +72,45 @@ Runs an npm script in every action that defines it (used by the root
 ```
 node scripts/for-each-action.mjs <script>
 ```
+
+## Action linter
+
+`lint-actions.mjs` checks TypeScript actions against
+[`docs/action-guidelines.md`](../docs/action-guidelines.md). Every finding
+names the rule it checks.
+
+```
+npm run lint                               # every TypeScript action
+npm run lint -- discord-action smtp-action # selected actions
+npm run lint -- --report                   # survey: always exit 0
+npm run lint -- --json                     # machine-readable output
+npm run lint -- --no-install               # don't install missing dependencies
+npm run test:lint                          # tests of the rules themselves
+```
+
+It works in three stages:
+
+1. **Contract** — runs `hercules export` and checks the exported module:
+   naming and prefixes, credential parameters, signature vs. parameters,
+   event filters and payloads, texts, icons (NAME, CRED, FUNC, EVT, TEXT).
+   Identifiers are also checked for duplicates across all actions (NAME-06).
+2. **Repository** — files, `package.json`, shared versions, vite externals,
+   CI registration, manifest, description and README (PKG).
+3. **Sources** — heuristics over `src/`: error handling in `run()`, error
+   code names, credentials read from env, secrets in logs (ERR, NAME, CRED,
+   SEC).
+
+MUST rules are errors and fail the run, SHOULD rules are warnings. Exceptions
+go into the action's `package.json` with a reason:
+
+```json
+"lint": {
+  "ignore": {
+    "TEXT-04": "The vendor has no simple-icon.",
+    "EVT-01": { "reason": "…", "targets": ["SomeEventIdentifier"] }
+  }
+}
+```
+
+The rules live in `lint/rules.mjs` as pure functions; `lint-actions.mjs` only
+loads the data. Rust actions are not linted yet.

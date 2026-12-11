@@ -10,6 +10,28 @@ These guidelines describe **what** a good action looks like and **why**. The
 the [`review-action`](../.skills/review-action/SKILL.md) checklist checks a
 change against the rules below by their ID.
 
+Rules that can be checked by a machine are enforced by the linter:
+
+```
+npm run lint                      # every TypeScript action
+npm run lint -- discord-action    # one action
+```
+
+Its findings name the rule they check. A justified exception goes into the
+action's `package.json`, always with a reason:
+
+```json
+"lint": {
+  "ignore": {
+    "EVT-01": { "reason": "commandName and description define the slash command", "targets": ["DiscordSlashCommandInvoked"] }
+  }
+}
+```
+
+A string instead of an object (`"EVT-01": "reason"`) ignores the rule for the
+whole action. An ignore without a reason is an error, one that matches nothing
+a warning.
+
 The reference implementation is [`actions/discord-action`](../actions/discord-action).
 When this document and that action disagree, open an issue: either the action
 or the rule is wrong.
@@ -80,7 +102,8 @@ stored in every flow that uses them.
 **NAME-01 — Prefix every identifier with the vendor. (MUST)**
 Functions, data types, events and error codes all carry the vendor:
 `discordSendMessage`, `DISCORD_MESSAGE`, `DiscordMessageCreated`,
-`DISCORD_UNKNOWN_CHANNEL`.
+`DISCORD_UNKNOWN_CHANNEL`. The one exception are the per-function fallback
+codes `ERROR_<VERB>ING_<NOUN>` passed to `handle<Vendor>Error` (ERR-02).
 
 **NAME-02 — Casing per kind. (MUST)**
 
@@ -116,6 +139,11 @@ display texts use the term a user knows (Discord "guild" is shown as
 `channelId`, `messageId`, never `id`, `channel` or `channel_id` for a
 parameter that takes an id.
 
+**NAME-06 — Identifiers are unique across the repository. (MUST)**
+No two actions declare the same function, data type or event identifier.
+*Why:* a runtime loads several actions at once; a duplicate silently replaces
+the other action's node.
+
 ## 3. Credentials
 
 **CRED-01 — Credentials are passed per call. (SHOULD)**
@@ -148,7 +176,8 @@ An empty or whitespace credential fails with a clear error
 
 **FUNC-01 — The signature is the contract. (MUST)**
 `@Signature`, the `@Parameter` list and the `run()` arguments agree in names,
-order and optionality. Optional parameters come after required ones.
+order and optionality. Optional parameters come after required ones. The
+same holds for an event's `@Signature` and its `@EventSetting`s.
 
 **FUNC-02 — Return the affected object. (SHOULD)**
 Write operations return the object they created, changed or removed — not
@@ -239,7 +268,10 @@ one mapper per shape and test that both produce the same keys.
 **EVT-01 — Settings are credential plus filters. (MUST)**
 The first setting is the credential (CRED-01). Every other setting is an
 optional filter, and **an empty filter matches everything** — the setting's
-description says so ("Empty reacts to every channel").
+description says so ("Empty reacts to every channel"). A setting that
+configures the trigger itself rather than filtering it (the name of a slash
+command the action registers) MAY be required; declare it as a lint exception
+with that reason.
 
 **EVT-02 — The payload is a data type. (MUST)**
 The event signature returns a data type, and the payload passes through the
@@ -375,8 +407,8 @@ created by [`create-action`](../.skills/create-action/SKILL.md). Build output,
 
 **PKG-02 — Shared versions. (MUST)**
 `@code0-tech/hercules` and `zod` match `discord-action`; the npm version is
-pinned in `packageManager`. Every runtime dependency is external in
-`vite.config.ts`.
+pinned in `packageManager`. `@code0-tech/hercules` and the vendor SDK are
+external in `vite.config.ts`; small libraries (zod, axios) MAY be bundled.
 
 **PKG-03 — Registered in CI. (MUST)**
 The action is listed in `.node-actions` in `.gitlab-ci.yml` and its image is

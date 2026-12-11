@@ -51,6 +51,26 @@ test-node:
     - npm run typecheck
     - npm run test
 
+# Checks every action against docs/action-guidelines.md. Not blocking until the
+# existing actions are cleaned up or carry justified lint exceptions; remove
+# allow_failure then.
+lint-node:
+  image: node:24.10.0
+  stage: test
+  allow_failure: true
+  parallel:
+    matrix:
+      - C0_ACTION: !reference [.node-actions]
+  script:
+    - corepack enable npm
+    - node scripts/lint-actions.mjs $C0_ACTION
+
+test-lint-rules:
+  image: node:24.10.0
+  stage: test
+  script:
+    - node --test scripts/lint/rules.test.mjs
+
 build-docker:
   extends:
     - .dind

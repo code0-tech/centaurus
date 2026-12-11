@@ -6,6 +6,8 @@
   "scripts": {
     "typecheck": "node scripts/for-each-action.mjs typecheck",
     "build": "node scripts/for-each-action.mjs build",
-    "test": "node scripts/for-each-action.mjs test"
+    "test": "node scripts/for-each-action.mjs test",
+    "lint": "node scripts/lint-actions.mjs",
+    "test:lint": "node --test scripts/lint/rules.test.mjs"
   }
 }

@@ -114,5 +114,6 @@ an unregistered class is invisible in the editor and nothing else complains.
 
 ## 7. Verify
 
-Run [`test-action`](../test-action/SKILL.md), then
+Run [`test-action`](../test-action/SKILL.md) (including
+`npm run lint -- <vendor>-action`), then
 [`review-action`](../review-action/SKILL.md).

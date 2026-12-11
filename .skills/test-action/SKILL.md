@@ -25,6 +25,18 @@ npm run build                # vite build -> dist/index.js
 npx hercules export src/index.ts -o module.json
 ```
 
+and from the repo root the linter, which checks the action against
+[`docs/action-guidelines.md`](../../docs/action-guidelines.md) (it runs the
+export itself):
+
+```bash
+npm run lint -- <vendor>-action
+```
+
+Fix every `error`. A finding that is wrong for this action goes into
+`"lint": { "ignore": … }` in its `package.json` **with a reason** — see the
+top of the guidelines. Don't add an ignore just to get green.
+
 `hercules export` loads `index.ts` **without connecting** and writes the
 module exactly as the runtime would receive it. Check that the counts match
 what you registered:
@@ -36,8 +48,8 @@ node -e "const m=require('./module.json');for(const k of ['definitionDataTypes',
 and skim the entries you added (names, parameters, signature). Don't commit
 `module.json`.
 
-CI (`.gitlab-ci.yml`, `test-node`) runs `npm ci`, `typecheck` and `test` for
-every action in `.node-actions`; all actions at once from the repo root:
+CI (`.gitlab-ci.yml`, `test-node` and `lint-node`) runs `npm ci`,
+`typecheck`, `test` and the linter for every action in `.node-actions`; all actions at once from the repo root:
 `npm run typecheck && npm test`.
 
 Optionally build the image the way CI does:

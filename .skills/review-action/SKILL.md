@@ -11,6 +11,17 @@ Go through the list for every action the change touches
 rule explains the why and the allowed exceptions. Reference for "how it should
 look": `actions/discord-action`.
 
+**Start with the linter** — it checks most of the structure, naming,
+contract, text and packaging items below mechanically:
+
+```bash
+npm run lint -- <vendor>-action
+```
+
+Report its errors as they are, check every `lint.ignore` in the action's
+`package.json` has a convincing reason, and then go through the list for what
+a machine can't judge (scope, behaviour, events, compatibility, wording).
+
 **Report** every failed item as `<RULE-ID> <file>:<line> — <what is wrong>`,
 e.g. `DATA-01 src/helpers.ts:42 — mapSlackUser leaves out "avatar"`. A
 deviation from a SHOULD rule is fine if the PR explains it; a MUST rule needs
