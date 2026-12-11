@@ -13,6 +13,20 @@ Reference: `actions/discord-action/src/data_types/discordMessage.ts`,
 
 Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections NAME, DATA and COMPAT.
 
+## 0. Generate it
+
+In an action created with `npm run create`:
+
+```bash
+npm run add -- data-type message --action telegram
+```
+
+This creates the schema file, a `map<Vendor><Noun>` mapper in `helpers.ts`,
+the registration in `src/index.ts` and a mapper test. `add function` and
+`add event` create the data type of their noun the same way when it is
+missing. Then add the fields (sections 2–3) — schema, mapper and test stay in
+step.
+
 ## 1. Name it
 
 | What | Convention | Example |

@@ -71,6 +71,16 @@ test-lint-rules:
   script:
     - node --test scripts/lint/rules.test.mjs
 
+# Generates a throwaway action with `npm run create` / `npm run add` and checks
+# it passes typecheck, tests, build and lint, so the templates can't go stale.
+test-action-cli:
+  image: node:24.10.0
+  stage: test
+  script:
+    - corepack enable npm
+    - node --test scripts/action-cli/generate.test.mjs
+    - node scripts/action-cli/smoke-test.mjs
+
 build-docker:
   extends:
     - .dind

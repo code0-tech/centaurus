@@ -3,7 +3,7 @@
 __DESCRIPTION__
 
 The action holds no credentials of its own: **every runtime function and every
-event takes the `<credential>` it works with as its first parameter**, so one
+event takes the `__credential__` it works with as its first parameter**, so one
 running action serves as many __Vendor__ accounts as its flows use. There is
 nothing to configure on the module.
 
@@ -11,18 +11,9 @@ nothing to configure on the module.
 
 | Function | Description |
 |----------|-------------|
-| `__vendor__SendMessage` | Send a message to a channel. |
+<!-- @codezero:functions -->
 
-Each one starts with the `<credential>` parameter, followed by the ids it needs
-(e.g. `__vendor__SendMessage(<credential>, channelId, content)`).
-
-## Events
-
-| Event | Fires when | Settings |
-|-------|------------|----------|
-| `__Vendor__MessageCreated` | A message is posted. | `<credential>`, `channelId?` |
-
-An optional setting that is left empty is a wildcard.
+<!-- @codezero:events-section -->
 
 ## Payloads always carry every field
 
@@ -34,7 +25,7 @@ reading it resolves the reference instead of failing with
 ## Setup
 
 <What has to be done on the vendor side: create an app/bot/API key, required
-scopes or permissions, where to find the credential.>
+scopes or permissions, where to find the __credentialLabel__.>
 
 ## ENV
 

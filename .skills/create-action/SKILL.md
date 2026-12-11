@@ -1,6 +1,6 @@
 ---
 name: create-action
-description: Scaffold a new TypeScript action under actions/<vendor>-action (package.json, vite, tsconfig, Dockerfile, manifest, index.ts, README, tests) and register it in CI. Use when starting a new integration for a vendor or service.
+description: Scaffold a new TypeScript action under actions/<vendor>-action with `npm run create` (package.json, vite, tsconfig, Dockerfile, manifest, index.ts, client, helpers, event bridge, README, tests, CI entry). Use when starting a new integration for a vendor or service.
 ---
 
 # Create a new action
@@ -9,111 +9,108 @@ An action is a standalone service that registers data types, runtime functions
 and events with the runtime and executes them. Every action lives in
 `actions/<vendor>-action/` and ships as its own container image.
 
-Reference: `actions/discord-action`. Copy its structure, not its Discord logic.
+Don't copy files by hand — the generator creates an action that passes
+typecheck, tests, build and `npm run lint` from the start.
 
 Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections SCOPE, CRED and PKG.
 
-## 1. Decide before you write code
+## 1. Decide before you generate
 
 Write these down (in the PR description or as a comment to the user) first:
 
-- **Vendor and folder name** — `actions/<vendor>-action`, lowercase, kebab-case.
-- **Vendor SDK** — prefer the vendor's official Node SDK (`discord.js`,
-  `twilio`, …). Fall back to `fetch` only if there is none.
-- **Credentials** — how a flow authenticates. Default (discord pattern): the
-  credential is the **first parameter of every function and the first setting
-  of every event**, so one running action serves any number of accounts and
-  the action itself has no configuration (`[]` as the last `Action` argument).
-  Only use action-level configuration (`context.matchedConfig.findConfig(...)`,
-  see `twilio-action`) when the vendor has exactly one account per project by
-  nature.
+- **Vendor** — lowercase letters and digits (`telegram`), becomes
+  `actions/<vendor>-action` and the prefix of every identifier.
+- **Display name** — how the vendor spells itself (`WooCommerce`). If it is
+  one word, it also becomes the class prefix (`getWooCommerceClient`).
+- **Vendor SDK** — prefer the vendor's official Node SDK (`telegraf`,
+  `twilio`, …). Leave it empty to use `fetch`.
+- **Credential** — its parameter name (`apiToken`, `botToken`,
+  `accessToken`). The credential is always passed per call: the **first,
+  required parameter of every function and the first setting of every event**,
+  same name everywhere, so one running action serves any number of accounts
+  and the action itself has no configuration (CRED-01).
+- **Events** — does anything at the vendor start flows? Default yes; without
+  events there is no event bridge and no `src/events/`.
 - **Scope of the first version** — a list of functions (verb + noun, e.g.
-  `sendMessage`, `getChannel`), the data types they return, and the events.
+  `sendMessage`, `getChannels`), the data types they return, and the events.
   Start with the most common read + write operations; don't mirror the whole API.
 
-## 2. Create the files
+## 2. Generate the action
 
-Copy the templates in [`templates/`](templates) into `actions/<vendor>-action/`
-and replace the placeholders:
+From the repo root:
 
-| Placeholder | Example |
+```bash
+npm run create -- telegram --name Telegram --sdk telegraf --credential botToken
+npm run create -- mailer --no-events              # an action without events
+npm run create -- telegram --yes --dry-run        # show what would be written
+```
+
+Without the flags it asks for them interactively; with `--yes` (or without a
+terminal, as an agent) it uses the defaults for everything not given:
+
+| Option | Default |
 |---|---|
-| `__vendor__` | `telegram` (lowercase, used in ids and paths) |
-| `__Vendor__` | `Telegram` (display name / class prefix) |
-| `__VENDOR_SDK__` | `telegraf` (npm package of the vendor SDK, also listed as vite external) |
-| `__ICON__` | `simple:telegram` (simple-icons) or `tabler:<icon>` |
-| `__DESCRIPTION__` | One sentence: what the action lets a flow do. Same text in `index.ts`, `manifest.json` and `README.md`. |
+| `--name` | the vendor, capitalised |
+| `--sdk` | none (`fetch`) |
+| `--icon` | `simple:<vendor>` |
+| `--credential` | `apiToken` (name of the credential parameter / setting) |
+| `--description` | `<Name> integration.` |
+| `--no-events` | events enabled |
+| `--no-install` | runs `npm install` (with the SDK) and the linter |
 
-Resulting layout:
+It creates:
 
 ```
 actions/<vendor>-action/
-├── .gitignore
-├── Dockerfile
-├── README.md
-├── manifest.json
-├── package.json
-├── tsconfig.json
-├── vite.config.ts
+├── .gitignore, Dockerfile, manifest.json, package.json, tsconfig.json, vite.config.ts
+├── README.md               # credential, functions / events tables, setup, ENV
 ├── src/
-│   ├── index.ts            # creates the Action, registers everything, connects
-│   ├── client.ts           # vendor client, cached per credential
-│   ├── helpers.ts          # mappers (vendor object -> data type), error handling
-│   ├── eventBridge.ts      # only if the action has events
-│   ├── data_types/<vendor><Noun>.ts
-│   ├── functions/<group>/<vendor><Verb><Noun>.ts
-│   └── events/<vendor><Noun><PastTenseVerb>.ts
+│   ├── index.ts            # creates the Action (no configuration), registrations
+│   ├── client.ts           # CREDENTIAL name + get<Vendor>Client, cached per credential
+│   ├── helpers.ts          # handle<Vendor>Error, cleanString, mappers
+│   ├── eventBridge.ts      # unless --no-events: one listener per credential in use, fireEvent
+│   └── events/             # unless --no-events
 └── test/
-    └── index.test.ts
+    └── index.test.ts       # registration, credential-first, signature tests
 ```
 
-`<group>` is the resource the functions work on (`messaging`, `channels`,
-`members`, …), not the HTTP verb.
+and adds the action to `.node-actions` in `.gitlab-ci.yml`. Versions of
+`@code0-tech/hercules`, `zod` and the dev dependencies are copied from
+`discord-action` (PKG-02).
 
-## 3. Install dependencies
+The generated files contain `@codezero:<name>` marker comments. `npm run add`
+inserts new imports, registrations, test entries and README rows above them —
+**keep the markers**.
+
+## 3. Fill in the vendor specifics
+
+- `src/client.ts`: replace the `<Vendor>Client` placeholder with the SDK
+  client and create it in `createClient` (verify the credential if the SDK
+  allows it). Drop idle clients if the SDK holds connections open.
+- `src/helpers.ts`: map the vendor errors a user can fix to their own codes in
+  `handle<Vendor>Error` (ERR-02).
+- `src/eventBridge.ts` (with events): start the vendor listener per credential
+  in `startListener` and call `fireEvent(...)` for every update.
+- The description: one sentence, identical in `src/index.ts`,
+  `manifest.json` and `README.md` (PKG-04).
+- `README.md`: the **Setup** section (where to get the credential, scopes,
+  webhooks).
+
+## 4. Add data types, functions and events
 
 ```bash
-cd actions/<vendor>-action
-corepack enable npm
-npm install @code0-tech/hercules zod@4.4.3 <vendor-sdk>
-npm install -D @types/node tsx typescript vite vitest
+npm run add -- data-type message --action telegram
+npm run add -- function sendMessage --action telegram
+npm run add -- event messageCreated --action telegram
 ```
 
-Commit the generated `package-lock.json`; CI and the Dockerfile run `npm ci`.
-Keep `@code0-tech/hercules` and `zod` on the same versions as `discord-action`.
-
-## 4. Write `client.ts` and `helpers.ts`
-
-- `client.ts`: one function `get<Vendor>Client(credential)` that trims the
-  credential, throws `RuntimeError("<VENDOR>_MISSING_<CREDENTIAL>", ...)` when
-  it is empty, and caches one client per credential (see
-  `discord-action/src/client.ts`; drop idle clients if the SDK holds
-  connections open).
-- `helpers.ts`:
-  - `handle<Vendor>Error(error, fallbackCode, fallbackMessage): never` — maps
-    vendor error codes to `RuntimeError("<VENDOR>_<REASON>", message)`,
-    rethrows an existing `RuntimeError` unchanged, and falls back to
-    `fallbackCode`.
-  - `map<Vendor><Noun>(vendorObject)` per data type — see `add-data-type`.
-
-## 5. Add data types, functions and events
-
-Follow [`add-data-type`](../add-data-type/SKILL.md),
+Then follow [`add-data-type`](../add-data-type/SKILL.md),
 [`add-function`](../add-function/SKILL.md) and
-[`add-event`](../add-event/SKILL.md). Register every class in `src/index.ts` —
-an unregistered class is invisible in the editor and nothing else complains.
+[`add-event`](../add-event/SKILL.md) to fill in the generated TODOs.
 
-## 6. Wire it into the repository
-
-- `.gitlab-ci.yml`: add `<vendor>-action` to the `.node-actions` list. This
-  runs typecheck + tests and builds/publishes the image. Without it the action
-  is never built.
-- Root `README.md`: add the action wherever actions are listed.
-- `manifest.json` image must be
-  `ghcr.io/code0-tech/centaurus/ci-builds/<vendor>-action`.
-
-## 7. Verify
+## 5. Verify
 
 Run [`test-action`](../test-action/SKILL.md) (including
 `npm run lint -- <vendor>-action`), then
-[`review-action`](../review-action/SKILL.md).
+[`review-action`](../review-action/SKILL.md). Also add the action to the root
+`README.md` wherever actions are listed.

@@ -1,20 +1,9 @@
 import "reflect-metadata";
 import { Action, CodeZeroEvent } from "@code0-tech/hercules";
-
-// Only when the action has events:
-// import { startEventBridge } from "./eventBridge.js";
-
-// Data types — register types before the types that reference them.
-// import { __Vendor__Message } from "./data_types/__vendor__Message.js";
-
-// Runtime functions
-// import { __Vendor__SendMessageFunction } from "./functions/messaging/__vendor__SendMessage.js";
-
-// Events
-// import { __Vendor__MessageCreated } from "./events/__vendor__MessageCreated.js";
+// @codezero:imports
 
 // The action holds no credentials of its own: every function and every event
-// takes the credential it works with as its first parameter, so one running
+// takes the __credentialLabel__ it works with as its first parameter, so one running
 // action serves as many __Vendor__ accounts as its flows use.
 const action = new Action(
     process.env.ACTION_ID ?? "__vendor__-action",
@@ -27,13 +16,14 @@ const action = new Action(
     []
 );
 
-// action.registerDataTypeClass(__Vendor__Message);
+// Data types — nested types before the types that use them.
+// @codezero:data-types
 
-// action.registerRuntimeFunction(__Vendor__SendMessageFunction);
+// @codezero:functions
 
-// action.registerRuntimeEventClass(__Vendor__MessageCreated);
+// @codezero:events
 
-// startEventBridge(action);
+// @codezero:event-bridge
 
 action.on(CodeZeroEvent.connected, () => {
     console.log("Connected to aquila");

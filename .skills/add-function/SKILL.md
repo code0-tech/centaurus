@@ -12,6 +12,23 @@ Reference: `actions/discord-action/src/functions/messaging/discordSendMessage.ts
 
 Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections NAME, FUNC, ERR, TEXT and COMPAT.
 
+## 0. Generate it
+
+In an action created with `npm run create`:
+
+```bash
+npm run add -- function sendMessage --action telegram [--group messaging] [--returns TELEGRAM_MESSAGE|void]
+```
+
+This creates the class below with the credential as its only parameter,
+registers it in `src/index.ts`, adds it to the `functions` list in
+`test/index.test.ts` and a row to the README. The return type defaults to the
+data type of the noun (`getMessages` → `TELEGRAM_MESSAGE[]`) and is created if
+it doesn't exist. Then fill in the TODOs: further parameters,
+`@Documentation`, the body. Sections 1–4 describe what the result has to look
+like; for older actions without `@codezero:` markers, write it by hand the
+same way.
+
 ## 1. Name it
 
 | What | Convention | Example |
@@ -123,7 +140,7 @@ In `src/index.ts`: import the class and add
 ## 4. Test and document
 
 - Add the class to the `functions` list in `test/index.test.ts` (credential and
-  parameter checks run automatically) and test any new helper — see
+  parameter checks run automatically; `npm run add` does this) and test any new helper — see
   [`test-action`](../test-action/SKILL.md).
 - Add a row to the **Functions** table in the action's `README.md`.
 

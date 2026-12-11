@@ -18,6 +18,22 @@ Reference: `actions/discord-action/src/events/discordMessageCreated.ts` and
 
 Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections NAME, EVT, TEXT and COMPAT.
 
+## 0. Generate it
+
+In an action created with `npm run create`:
+
+```bash
+npm run add -- event messageCreated --action telegram [--payload TELEGRAM_MESSAGE]
+```
+
+This creates the event class with the credential as its only setting,
+registers it in `src/index.ts`, adds it to `EVENT_IDENTIFIERS` in
+`src/eventBridge.ts`, the `events` list in `test/index.test.ts` and the
+README. The payload defaults to the data type of the noun and is created if it
+doesn't exist. If the action was created with `--no-events`, it also creates
+the event bridge and `src/events/`. Then add the filter settings, the
+description, and fire the event from the bridge (section 3).
+
 ## 1. Name it
 
 | What | Convention | Example |
@@ -61,9 +77,12 @@ export class VendorMessageCreated {}
 
 ## 3. Fire it from the event bridge
 
-If the action has no `eventBridge.ts` yet, create one modelled on discord's
-and call `startEventBridge(action)` in `index.ts` after the registrations.
-Its parts:
+Actions created with `npm run create` already have a generated
+`src/eventBridge.ts` with the generic parts; what is left is
+`startListener(action, credential)`: connect to the vendor for one credential
+and call `fireEvent(action, "<EventIdentifier>", credential, payload, { <setting>: <value> })`
+for every update. Otherwise create one modelled on discord's and call
+`startEventBridge(action)` in `index.ts` after the registrations. Its parts:
 
 - **Sync on flow changes.** Subscribe to `CodeZeroEvent.connected`,
   `flowUpdated` and `flowDeleted`; debounce (discord: 250 ms) and then walk
@@ -84,7 +103,7 @@ Its parts:
 - **Never throw out of a vendor listener.** Wrap async handlers in
   `try/catch` and log; an unhandled rejection takes the action down.
 - Add the identifier to the bridge's set of known event identifiers
-  (`EVENT_IDENTIFIERS` in discord).
+  (`EVENT_IDENTIFIERS`; `npm run add` does this).
 
 Vendor-specific constraints belong in the bridge and in the README, e.g.
 discord defers slash command replies because Discord requires an answer within
@@ -96,7 +115,8 @@ In `src/index.ts`: `action.registerRuntimeEventClass(<Class>);`.
 
 ## 5. Test and document
 
-- Add the class to the `events` list in `test/index.test.ts` (credential check).
+- Add the class to the `events` list in `test/index.test.ts` (credential check;
+  `npm run add` does this).
 - Test the bridge logic that can be tested without the vendor: matching,
   payload mapping, and any sync against the vendor with a faked client via
   `vi.mock("../src/client.js", ...)` (see
