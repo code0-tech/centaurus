@@ -16,6 +16,8 @@ An event is a flow trigger. It has two halves:
 Reference: `actions/discord-action/src/events/discordMessageCreated.ts` and
 `actions/discord-action/src/eventBridge.ts`.
 
+Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections NAME, EVT, TEXT and COMPAT.
+
 ## 1. Name it
 
 | What | Convention | Example |

@@ -8,6 +8,10 @@ The reference implementation for every skill is
 [`actions/discord-action`](../actions/discord-action). When a skill and that
 action disagree, the action wins — fix the skill.
 
+The rules behind the skills — what a good action looks like and why — are in
+[`docs/action-guidelines.md`](../docs/action-guidelines.md). Skills say *how*,
+the guidelines say *what* and *why*, and `review-action` checks the rules by ID.
+
 | Skill | Use it to |
 |---|---|
 | [`create-action`](create-action/SKILL.md) | Scaffold a new TypeScript action under `actions/` and wire it into CI. |

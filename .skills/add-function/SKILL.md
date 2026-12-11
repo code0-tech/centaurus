@@ -10,6 +10,8 @@ decorators that describe the node, and a `run()` method that executes it.
 
 Reference: `actions/discord-action/src/functions/messaging/discordSendMessage.ts`.
 
+Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections NAME, FUNC, ERR, TEXT and COMPAT.
+
 ## 1. Name it
 
 | What | Convention | Example |

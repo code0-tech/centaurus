@@ -11,6 +11,8 @@ and events with the runtime and executes them. Every action lives in
 
 Reference: `actions/discord-action`. Copy its structure, not its Discord logic.
 
+Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections SCOPE, CRED and PKG.
+
 ## 1. Decide before you write code
 
 Write these down (in the PR description or as a comment to the user) first:

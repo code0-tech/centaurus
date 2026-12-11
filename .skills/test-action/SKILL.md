@@ -10,6 +10,8 @@ credentials. Tests must never call the real vendor API.
 
 Reference: `actions/discord-action/test/`.
 
+Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), PKG-06 and SEC-04.
+
 ## 1. Run the checks
 
 From `actions/<vendor>-action`:

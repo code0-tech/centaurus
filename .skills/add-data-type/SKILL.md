@@ -11,6 +11,8 @@ it, take it as a parameter, and events carry it as payload.
 Reference: `actions/discord-action/src/data_types/discordMessage.ts`,
 `discordChannel.ts` (enum), `discordEmbed.ts` (several types in one file).
 
+Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections NAME, DATA and COMPAT.
+
 ## 1. Name it
 
 | What | Convention | Example |
