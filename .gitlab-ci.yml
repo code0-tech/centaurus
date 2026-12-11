@@ -52,6 +52,36 @@ test-node:
     - npm run typecheck
     - npm run test
 
+# Checks every action against docs/action-guidelines.md. Not blocking until the
+# existing actions are cleaned up or carry justified lint exceptions; remove
+# allow_failure then.
+lint-node:
+  image: node:24.10.0
+  stage: test
+  allow_failure: true
+  parallel:
+    matrix:
+      - C0_ACTION: !reference [.node-actions]
+  script:
+    - corepack enable npm
+    - node scripts/lint-actions.mjs $C0_ACTION
+
+test-lint-rules:
+  image: node:24.10.0
+  stage: test
+  script:
+    - node --test scripts/lint/rules.test.mjs
+
+# Generates a throwaway action with `npm run create` / `npm run add` and checks
+# it passes typecheck, tests, build and lint, so the templates can't go stale.
+test-action-cli:
+  image: node:24.10.0
+  stage: test
+  script:
+    - corepack enable npm
+    - node --test scripts/action-cli/generate.test.mjs
+    - node scripts/action-cli/smoke-test.mjs
+
 build-docker:
   extends:
     - .dind

@@ -80,6 +80,8 @@ npm run test
 
 Each action keeps its own dependencies, so you can work on one without touching the others.
 
+Building or changing an action? Read the [Action Design Guidelines](docs/action-guidelines.md) first. Step-by-step instructions for humans and coding agents live in [`.skills/`](.skills/README.md).
+
 ## Community
 
 CodeZero is open source and built in the open. Join us:
