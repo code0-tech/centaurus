@@ -3,16 +3,14 @@ title: Action Design Guidelines
 description: Rules for designing actions that behave the same way, so flows built with one action feel familiar in every other.
 ---
 
-# Action Design Guidelines
-
 These guidelines describe **what** a good action looks like and **why**. The
-[skills](../.skills/README.md) describe **how** to build one step by step, and
-the [`review-action`](../.skills/review-action/SKILL.md) checklist checks a
+[skills][skills] describe **how** to build one step by step, and
+the [`review-action`][review-action] checklist checks a
 change against the rules below by their ID.
 
 Rules that can be checked by a machine are enforced by the linter:
 
-```
+```bash
 npm run lint                      # every TypeScript action
 npm run lint -- discord-action    # one action
 ```
@@ -23,7 +21,10 @@ action's `package.json`, always with a reason:
 ```json
 "lint": {
   "ignore": {
-    "EVT-01": { "reason": "commandName and description define the slash command", "targets": ["DiscordSlashCommandInvoked"] }
+    "EVT-01": {
+      "reason": "commandName and description define the slash command",
+      "targets": ["DiscordSlashCommandInvoked"]
+    }
   }
 }
 ```
@@ -32,7 +33,7 @@ A string instead of an object (`"EVT-01": "reason"`) ignores the rule for the
 whole action. An ignore without a reason is an error, one that matches nothing
 a warning.
 
-The reference implementation is [`actions/discord-action`](../actions/discord-action).
+The reference implementation is [`actions/discord-action`][discord-action].
 When this document and that action disagree, open an issue: either the action
 or the rule is wrong.
 
@@ -106,6 +107,7 @@ Functions, data types, events and error codes all carry the vendor:
 codes `ERROR_<VERB>ING_<NOUN>` passed to `handle<Vendor>Error` (ERR-02).
 
 **NAME-02 — Casing per kind. (MUST)**
+Each kind of identifier has one fixed casing:
 
 | Kind | Pattern | Example |
 |---|---|---|
@@ -116,6 +118,7 @@ codes `ERROR_<VERB>ING_<NOUN>` passed to `handle<Vendor>Error` (ERR-02).
 | Parameter / setting | camelCase | `channelId`, `botToken` |
 
 **NAME-03 — Use the shared verbs. (SHOULD)**
+Functions start with one of these verbs:
 
 | Verb | Meaning | Returns |
 |---|---|---|
@@ -238,6 +241,7 @@ response. Add fields when someone needs them — adding is safe (COMPAT-03),
 removing is not.
 
 **DATA-04 — Plain, portable values. (MUST)**
+Values use one representation across all actions:
 
 | Value | Representation |
 |---|---|
@@ -333,6 +337,7 @@ and `@DisplayIcon`; events and data types the subset they support. Every
 parameter and setting has a name and a description.
 
 **TEXT-02 — Consistent style. (MUST)**
+Every text follows the style of its kind:
 
 | Text | Style | Example |
 |---|---|---|
@@ -402,7 +407,7 @@ Tests and fixtures use made-up ids, tokens and names.
 **PKG-01 — Standard layout. (MUST)**
 `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`,
 `Dockerfile`, `manifest.json`, `README.md`, `.gitignore`, `src/`, `test/`, as
-created by [`create-action`](../.skills/create-action/SKILL.md). Build output,
+created by [`create-action`][create-action]. Build output,
 `node_modules`, `module.json` and `.env` are not committed.
 
 **PKG-02 — Shared versions. (MUST)**
@@ -428,4 +433,10 @@ environment variables beyond the `HERCULES_*` defaults.
 `typecheck`, `test`, `build` and `hercules export` pass, and the export
 counts match the registrations. Every function and event is in the metadata
 tests, every data type has a mapper test, every error mapping and helper is
-tested. See [`test-action`](../.skills/test-action/SKILL.md).
+tested. See [`test-action`][test-action].
+
+[skills]: https://github.com/code0-tech/centaurus/blob/main/.skills/README.md
+[review-action]: https://github.com/code0-tech/centaurus/blob/main/.skills/review-action/SKILL.md
+[create-action]: https://github.com/code0-tech/centaurus/blob/main/.skills/create-action/SKILL.md
+[test-action]: https://github.com/code0-tech/centaurus/blob/main/.skills/test-action/SKILL.md
+[discord-action]: https://github.com/code0-tech/centaurus/tree/main/actions/discord-action
