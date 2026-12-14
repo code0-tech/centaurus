@@ -1,4 +1,4 @@
-# __Vendor__ Action
+# __DISPLAY_NAME__ Action
 
 __DESCRIPTION__
 

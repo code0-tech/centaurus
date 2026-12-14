@@ -12,14 +12,12 @@ export function handle__Vendor__Error(
 ): never {
     if (error instanceof RuntimeError) throw error;
 
-    // TODO: map vendor errors a user can fix to their own codes, e.g.
-    // if (isNotFound(error)) throw new RuntimeError("__VENDOR___NOT_FOUND", message);
-
-    const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-    throw new RuntimeError(fallbackCode, message || fallbackMessage);
+    // Map known vendor codes to fixed, actionable messages. Raw errors can contain credentials.
+    // if (isNotFound(error)) throw new RuntimeError("__VENDOR___NOT_FOUND", "Check the resource ID.");
+    throw new RuntimeError(fallbackCode, fallbackMessage);
 }
 
-/** Trims a value from a flow; empty means "not set" (FUNC-03). */
+/** For optional identifiers and filters only. Empty means "not set" (FUNC-03). */
 export function cleanString(value: unknown): string | undefined {
     if (value === null || value === undefined) return undefined;
     const text = String(value).trim();

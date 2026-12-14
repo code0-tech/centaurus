@@ -82,6 +82,25 @@ Each action keeps its own dependencies, so you can work on one without touching 
 
 Building or changing an action? Read the [Action Design Guidelines](docs/action-guidelines.md) first. Step-by-step instructions for humans and coding agents live in [`.skills/`](.skills/README.md).
 
+### Generate a TypeScript action
+
+Run these commands from the repository root. Replace `acme` with your vendor.
+
+```bash
+npm run create -- acme --yes --dry-run
+npm run create -- acme --yes
+npm run add -- function sendMessage --action acme
+npm run add -- event messageCreated --action acme
+npm run lint -- acme-action
+```
+
+The preview lists planned files. The second command writes the
+[templates](scripts/action-cli/templates), registers the action in CI and
+installs its dependencies. The function creates the `ACME_MESSAGE` data type
+and the event reuses it. Keep the `@codezero:` markers when filling in the
+client, mapper and listener so future additions can update the registrations,
+tests and README.
+
 ## Community
 
 CodeZero is open source and built in the open. Join us:

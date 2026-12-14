@@ -1,7 +1,18 @@
 import "reflect-metadata";
 import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
+import { handle__Vendor__Error } from "../src/helpers.js";
 // @codezero:imports
+
+describe("vendor errors", () => {
+    it("keeps vendor details out of the public error", () => {
+        for (const error of [new Error("private-detail"), "private-detail", { message: "private-detail" }]) {
+            const fail = () => handle__Vendor__Error(error, "__VENDOR___FAILED", "Check your input.");
+            expect(fail).toThrow(/Check your input/);
+            expect(fail).not.toThrow(/private-detail/);
+        }
+    });
+});
 
 /** Every runtime function of the action. `npm run add` keeps this in sync. */
 const functions: Function[] = [
@@ -53,7 +64,7 @@ describe("credential", () => {
 });
 
 describe("parameters", () => {
-    it("match the signature and run() of every function", () => {
+    it("match signature names and run() arity", () => {
         for (const fn of functions) {
             const parameters = (Reflect.getMetadata("hercules:function_parameters", fn) ?? []) as { runtimeName: string }[];
             const signature = Reflect.getMetadata("hercules:signature", fn) as string;

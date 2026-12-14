@@ -108,12 +108,14 @@ export function parseSignature(signature) {
 
     const params = [];
     for (const part of parts) {
-        const match = part.match(/^\s*([A-Za-z_$][\w$]*)\s*(\?)?\s*:/);
+        const match = part.match(/^\s*([A-Za-z_$][\w$]*)\s*(\?)?\s*:\s*\S/);
         if (!match) return undefined;
         params.push({ name: match[1], optional: Boolean(match[2]) });
     }
 
-    const returns = signature.slice(end + 1).replace(/^\s*:\s*/, "").trim();
+    const suffix = signature.slice(end + 1).trim();
+    if (!suffix.startsWith(":") || !suffix.slice(1).trim()) return undefined;
+    const returns = suffix.slice(1).trim();
     return { params, returns };
 }
 
@@ -134,15 +136,16 @@ export function lintModule(module, ctx) {
         findings.push(finding(rule, file, message, { line, target: id }));
     };
 
-    const functions = (module.runtimeFunctionDefinitions ?? []).map((f) => ({
+    const functions = (module.runtimeFunctionDefinitions ?? module.functionDefinitions ?? []).map((f) => ({
         id: f.runtimeName,
         kind: "function",
         node: f,
-        params: (f.runtimeParameterDefinitions ?? []).map((p) => ({ ...p, id: p.runtimeName })),
+        params: (f.runtimeParameterDefinitions ?? f.parameterDefinitions ?? []).map((p) => ({ ...p, id: p.runtimeName })),
     }));
     const events = (module.runtimeFlowTypes ?? module.flowTypes ?? []).map((e) => ({
         id: e.identifier,
         kind: "event",
+        rest: /^REST_ADAPTER_INPUT<.+>$/.test(parseSignature(e.signature)?.returns ?? ""),
         node: e,
         params: (e.runtimeSettings ?? e.settings ?? []).map((s) => ({ ...s, id: s.identifier })),
     }));
@@ -165,6 +168,7 @@ export function lintModule(module, ctx) {
     for (const n of [...functions, ...events]) {
         for (const p of n.params) {
             const what = n.kind === "function" ? "Parameter" : "Setting";
+            if (n.rest && /^(?:http_schema|http_url|http_method|http_auth|http_auth_value|input_schema)$/.test(p.id)) continue;
             if (!CAMEL.test(p.id ?? "")) add("NAME-02", n.id, `${what} "${p.id}" of ${n.kind} "${n.id}" must be camelCase.`);
             // NAME-05: ids are called <noun>Id
             if (p.id === "id" || /_id$/i.test(p.id ?? "") || /[a-z]ID$/.test(p.id ?? "")) {
@@ -192,33 +196,33 @@ export function lintModule(module, ctx) {
                 }
             });
         }
-        if (n.kind === "function") {
+        if (!n.rest) {
             const firstOptional = n.params.findIndex((p) => p.optional);
             if (firstOptional !== -1) {
                 const late = n.params.slice(firstOptional).find((p) => !p.optional);
-                if (late) add("FUNC-01", n.id, `Function "${n.id}": required parameter "${late.id}" comes after an optional one.`);
+                if (late) add("FUNC-01", n.id, `${n.kind} "${n.id}": required ${what} "${late.id}" comes after an optional one.`);
             }
         }
     }
 
-    // EVT-01: every setting after the credential is an optional filter
+    // EVT-01: REST routing fields are adapter settings, not listener filters.
     // EVT-02: the payload is a data type
     for (const e of events) {
-        for (const s of e.params.slice(1)) {
-            if (!s.optional) add("EVT-01", e.id, `Event "${e.id}": setting "${s.id}" is a filter and must be optional (empty matches everything).`);
+        for (const s of e.rest ? [] : e.params.slice(ctx.configModel ? 0 : 1)) {
+            if (!s.optional) add("EVT-01", e.id, `Event "${e.id}": required setting "${s.id}" needs a documented trigger configuration exception. Make filters optional.`);
         }
         // A generic wrapper (REST_ADAPTER_INPUT<PAYLOAD>) is fine if its payload is a data type.
         const returns = parseSignature(e.node.signature)
-            ?.returns?.replace(/^\w+<(.+)>$/, "$1")
+            ?.returns?.replace(/^REST_ADAPTER_INPUT<(.+)>$/, "$1")
             .replace(/\[\]$/, "");
-        if (returns && !dataTypeIds.has(returns)) {
+        if (!returns || !dataTypeIds.has(returns)) {
             add("EVT-02", e.id, `Event "${e.id}" returns "${returns}", which is not a data type of this action.`);
         }
     }
 
     // CRED-01: credential first, required, same name everywhere
     if (!ctx.configModel && (functions.length || events.length)) {
-        const nodes = [...functions, ...events];
+        const nodes = [...functions, ...events.filter((e) => !e.rest)];
         const firsts = nodes.map((n) => ({ n, p: n.params[0] }));
         const names = new Map();
         for (const { p } of firsts) {
@@ -277,6 +281,7 @@ export function lintModule(module, ctx) {
 
         for (const p of n.params) {
             const what = n.kind === "function" ? "parameter" : "setting";
+            if (n.rest && p.hidden) continue;
             const pName = requireParamText(n, p, "name", "name");
             const pDescription = requireParamText(n, p, "description", "description");
             if (pName && pName.endsWith(".")) add("TEXT-02", n.id, `${n.kind} "${n.id}": ${what} name "${pName}" must not end with a period.`);
@@ -397,7 +402,7 @@ export function lintRepository(ctx) {
             }
         }
     }
-    if (ctx.viteConfig !== undefined && !ctx.viteConfig.includes("@code0-tech/hercules")) {
+    if (ctx.viteConfig !== undefined && !/\bexternal\s*:[^;]*?["'`]@code0-tech\/hercules["'`]/.test(ctx.viteConfig.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ""))) {
         add("PKG-02", "vite.config.ts", `"@code0-tech/hercules" must be external in vite.config.ts.`);
     }
 
@@ -545,6 +550,7 @@ export function lintSources(files, ctx) {
 
         // NAME-02 / NAME-01 for error codes: new RuntimeError("CODE", …)
         for (const match of source.matchAll(/new\s+RuntimeError\s*\(\s*(["'`])([^"'`$]*)/g)) {
+            if (!code.startsWith("new", match.index)) continue;
             const literal = match[2];
             const isTemplatePrefix = match[1] === "`" && source[match.index + match[0].length] === "$";
             const code_ = literal;
@@ -559,6 +565,7 @@ export function lintSources(files, ctx) {
 
         // CRED-03: no credentials from the environment
         for (const match of source.matchAll(/process\.env(?:\.([A-Za-z_][\w]*)|\[\s*["'`]([^"'`]+)["'`]\s*\])/g)) {
+            if (!code.startsWith("process.env", match.index)) continue;
             const name = match[1] ?? match[2];
             if (CREDENTIAL_NAME.test(name) && !ALLOWED_ENV.test(name)) {
                 findings.push(finding("CRED-03", path, `Reads credential-like env variable "${name}"; credentials come from flows, not the environment.`, { line: lineOf(source, match.index), target: name }));
@@ -597,7 +604,10 @@ export function lintSources(files, ctx) {
  * warning (LINT-02).
  */
 export function applyIgnores(findings, ignore, pkgFile) {
-    if (!ignore) return findings;
+    if (ignore === undefined) return findings;
+    if (!ignore || typeof ignore !== "object" || Array.isArray(ignore)) {
+        return [...findings, finding("LINT-01", pkgFile, "lint.ignore must be an object.")];
+    }
     const out = [];
     const used = new Set();
     const config = new Map();
@@ -605,11 +615,15 @@ export function applyIgnores(findings, ignore, pkgFile) {
     for (const [rule, value] of Object.entries(ignore)) {
         const reason = typeof value === "string" ? value : value?.reason;
         const targets = typeof value === "object" && Array.isArray(value?.targets) ? value.targets : undefined;
-        if (!RULES[rule]) {
-            out.push(finding("LINT-01", pkgFile, `lint.ignore names unknown rule "${rule}".`, { target: rule }));
+        if (!Object.hasOwn(RULES, rule) || rule === "PKG-06") {
+            out.push(finding("LINT-01", pkgFile, `lint.ignore cannot suppress unknown or mandatory rule "${rule}".`, { target: rule }));
             continue;
         }
-        if (!reason || !String(reason).trim()) {
+        if (value?.targets !== undefined && (!targets?.length || targets.some((t) => typeof t !== "string" || !t.trim()))) {
+            out.push(finding("LINT-01", pkgFile, `lint.ignore "${rule}" needs a non-empty array of target names.`, { target: rule }));
+            continue;
+        }
+        if (typeof reason !== "string" || !reason.trim()) {
             out.push(finding("LINT-01", pkgFile, `lint.ignore "${rule}" needs a reason.`, { target: rule }));
             continue;
         }
@@ -634,6 +648,8 @@ export function applyIgnores(findings, ignore, pkgFile) {
         out.push(f);
     }
 
+    // A failed export gives no evidence that a contract exception is stale.
+    if (findings.some((f) => f.rule === "PKG-06")) return out;
     for (const [rule, targets] of config) {
         if (!targets) {
             if (!used.has(rule)) out.push(finding("LINT-02", pkgFile, `lint.ignore "${rule}" matches nothing and can be removed.`, { target: rule }));

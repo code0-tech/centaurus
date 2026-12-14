@@ -5,28 +5,37 @@ description: Add or change an event (a trigger that starts flows) in a TypeScrip
 
 # Add an event
 
-An event is a flow trigger. It has two halves:
+Identify the delivery path before writing code.
 
-1. **The event class** — decorators only. Declares the settings a flow fills
-   in (credential, filters) and the payload type.
-2. **The event bridge** (`src/eventBridge.ts`) — listens to the vendor
-   (gateway, webhook server, polling), finds the flows whose settings match,
-   and fires them with the mapped payload.
+- **REST webhook** — follow `actions/stripe-action/src/events/`. Extend `Rest`,
+  preserve the adapter signature, hidden settings and defaults, register
+  the payload and use `action.registerEventClass`. Trace where the raw request
+  is verified and test that invalid requests never fire a flow. Document
+  signing configuration, routing, retries and deadlines. Skip the listener
+  scaffold and go directly to the applicable tests in step 5.
+- **Runtime listener** — use the steps below. For configured accounts resolve
+  the account through the existing configuration model and adapt the settings
+  and tests accordingly. The example uses per-call credentials.
 
 Reference: `actions/discord-action/src/events/discordMessageCreated.ts` and
 `actions/discord-action/src/eventBridge.ts`.
 
 Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections NAME, EVT, TEXT and COMPAT.
 
-## 0. Generate it
+## 0. Inspect the existing action
 
-In an action created with `npm run create`:
+Compare a sibling node, its exported contract, registration, tests and README.
+For changes, edit these together and preserve saved flows (COMPAT). For a new
+node in a compatible scaffold with `CREDENTIAL`, `get<Vendor>Client` and
+`@codezero:` markers, preview from the repository root with `--dry-run`,
+then repeat without that flag. Otherwise follow the same registration and
+test steps manually in the local layout. Do not regenerate the action.
 
 ```bash
-npm run add -- event messageCreated --action telegram [--payload TELEGRAM_MESSAGE]
+npm run add -- event messageCreated --action telegram --payload TELEGRAM_MESSAGE --dry-run
 ```
 
-This creates the event class with the credential as its only setting,
+Without `--dry-run` this creates the event class with the credential as its only setting,
 registers it in `src/index.ts`, adds it to `EVENT_IDENTIFIERS` in
 `src/eventBridge.ts`, the `events` list in `test/index.test.ts` and the
 README. The payload defaults to the data type of the noun and is created if it
@@ -69,8 +78,8 @@ export class VendorMessageCreated {}
 ### Rules
 
 - The signature lists the settings and returns the **payload data type**.
-- **Credential first**, required, same name as in the functions.
-- Every other setting is a **filter**: optional, and an empty value is a
+- **For per-call listeners, credential first**, required, same name as in the functions.
+- Keep trigger configuration separate (EVT-01). A **filter** is normally optional, and an empty value is a
   wildcard ("Empty reacts to every channel" — say so in the description).
 - Say in `@Description` what is ignored (bot messages, own messages, …) to
   prevent loops where a flow triggers itself.
@@ -101,7 +110,7 @@ for every update. Otherwise create one modelled on discord's and call
   field (see `add-data-type`), `toEventPayload` turns remaining `undefined`
   into `null` and `Date` into ISO strings.
 - **Never throw out of a vendor listener.** Wrap async handlers in
-  `try/catch` and log; an unhandled rejection takes the action down.
+  `try/catch` and log only safe context (SEC-01); an unhandled rejection takes the action down.
 - Add the identifier to the bridge's set of known event identifiers
   (`EVENT_IDENTIFIERS`; `npm run add` does this).
 
@@ -115,8 +124,9 @@ In `src/index.ts`: `action.registerRuntimeEventClass(<Class>);`.
 
 ## 5. Test and document
 
-- Add the class to the `events` list in `test/index.test.ts` (credential check;
+- For generated listeners add the class to the `events` list in `test/index.test.ts` (credential check;
   `npm run add` does this).
+- Test concurrent updates, failed starts, cleanup and isolated dispatch.
 - Test the bridge logic that can be tested without the vendor: matching,
   payload mapping, and any sync against the vendor with a faked client via
   `vi.mock("../src/client.js", ...)` (see
@@ -127,4 +137,4 @@ In `src/index.ts`: `action.registerRuntimeEventClass(<Class>);`.
 ## Changing an existing event
 
 Renaming the identifier or a setting identifier, or making a filter required,
-breaks existing flows. Adding an optional filter setting is safe.
+breaks existing flows. Append filters only when omitted values preserve existing behaviour.

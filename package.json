@@ -10,7 +10,7 @@
     "lint": "node scripts/lint-actions.mjs",
     "create": "node scripts/action-cli.mjs create",
     "add": "node scripts/action-cli.mjs add",
-    "test:lint": "node --test scripts/lint/rules.test.mjs",
+    "test:lint": "node --test scripts/lint/rules.test.mjs scripts/lint/cli.test.mjs",
     "test:cli": "node --test scripts/action-cli/generate.test.mjs && node scripts/action-cli/smoke-test.mjs"
   }
 }

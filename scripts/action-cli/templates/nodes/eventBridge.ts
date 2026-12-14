@@ -17,16 +17,18 @@ const EVENT_IDENTIFIERS = new Set<string>([
 /** Aquila reports flows one message at a time, so a burst is coalesced. */
 const SYNC_DEBOUNCE_MS = 250;
 
-/** Running listeners by credential, each with the function that stops it. */
-const listeners = new Map<string, () => void>();
-let syncTimer: NodeJS.Timeout | undefined;
+type Stop = () => void | Promise<void>;
 
-export function startEventBridge(action: Action): void {
+export function startEventBridge(action: Action, listen = startListener): void {
+    const listeners = new Map<string, Stop>();
+    let syncTimer: NodeJS.Timeout | undefined;
+    let pending = Promise.resolve();
     const scheduleSync = () => {
         clearTimeout(syncTimer);
         syncTimer = setTimeout(() => {
-            sync(action).catch((error: unknown) => {
-                console.error("__Vendor__ event bridge sync failed:", error instanceof Error ? error.message : error);
+            // Read the latest flows after any in-flight reconciliation completes.
+            pending = pending.then(() => sync(action, listeners, listen)).catch(() => {
+                console.error("__Vendor__ event bridge sync failed.");
             });
         }, SYNC_DEBOUNCE_MS);
     };
@@ -36,7 +38,7 @@ export function startEventBridge(action: Action): void {
     action.on(CodeZeroEvent.flowDeleted, scheduleSync);
 }
 
-async function sync(action: Action): Promise<void> {
+async function sync(action: Action, listeners: Map<string, Stop>, listen: typeof startListener): Promise<void> {
     const wanted = new Set<string>();
     for (const flow of action.flows.values()) {
         if (!EVENT_IDENTIFIERS.has(flow.type)) continue;
@@ -48,14 +50,19 @@ async function sync(action: Action): Promise<void> {
         wanted.add(credential);
     }
 
-    for (const credential of wanted) {
-        if (!listeners.has(credential)) listeners.set(credential, await startListener(action, credential));
-    }
-    for (const [credential, stop] of listeners) {
-        if (wanted.has(credential)) continue;
-        stop();
-        listeners.delete(credential);
-    }
+    const credentials = new Set([...listeners.keys(), ...wanted]);
+    await Promise.all([...credentials].map(async (credential) => {
+        try {
+            const stop = listeners.get(credential);
+            if (!stop && wanted.has(credential)) listeners.set(credential, await listen(action, credential));
+            if (stop && !wanted.has(credential)) {
+                await stop();
+                listeners.delete(credential);
+            }
+        } catch {
+            console.error("__Vendor__ listener update failed.");
+        }
+    }));
 }
 
 /**
@@ -66,7 +73,7 @@ async function sync(action: Action): Promise<void> {
  * where it could start the same flow again (EVT-03). Return a function that
  * stops the listener.
  */
-async function startListener(_action: Action, _credential: string): Promise<() => void> {
+async function startListener(_action: Action, _credential: string): Promise<Stop> {
     return () => {};
 }
 
@@ -89,11 +96,10 @@ export async function fireEvent(
             Object.entries(filters).every(([setting, value]) => settingMatches(flow, setting, value))
     );
 
-    const results = await Promise.allSettled(flows.map((flow) => action.fire(flow.flowId, payload)));
+    const results = await Promise.allSettled(flows.map(async (flow) => action.fire(flow.flowId, payload)));
     results.forEach((result, index) => {
         if (result.status === "rejected") {
-            const reason: any = result.reason;
-            console.error(`Flow ${flows[index].flowId} failed: ${reason?.message ?? String(reason)}`);
+            console.error(`Flow ${flows[index].flowId} failed.`);
         }
     });
 }

@@ -1,3 +1,7 @@
+import { stripTypeScriptTypes } from "node:module";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -17,6 +21,38 @@ import {
 } from "./generate.mjs";
 
 const CI = ".node-actions:\n  - discord-action\n  - smtp-action\n\n.rust-actions:\n  - cron-action\n";
+
+test("CLI previews leave CI and actions untouched and add reuses the generated type", (t) => {
+    const root = mkdtempSync(join(process.cwd(), ".action-cli-test-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    cpSync(join(import.meta.dirname, ".."), join(root, "scripts"), { recursive: true });
+    writeFileSync(join(root, ".gitlab-ci.yml"), CI);
+    const read = (path) => readFileSync(join(root, path), "utf8");
+    const cli = (status, ...args) => {
+        const result = spawnSync(process.execPath, ["scripts/action-cli.mjs", ...args, "--no-install"], {
+            cwd: root, encoding: "utf8",
+        });
+        assert.equal(result.status, status, result.stderr + result.stdout);
+        return result.stdout + result.stderr;
+    };
+    const create = ["create", "acme", "--yes", "--no-events", "--credential=botToken"];
+    assert.match(cli(0, ...create, "--dry-run"), /acme-action\/src\/index.ts/);
+    assert.equal(read(".gitlab-ci.yml"), CI);
+    assert.ok(!existsSync(join(root, "actions")));
+    cli(0, ...create);
+    assert.match(read(".gitlab-ci.yml"), /- acme-action/);
+    const dir = "actions/acme-action/src";
+    const index = read(`${dir}/index.ts`);
+    const event = ["add", "event", "messageCreated", "--action", "acme"];
+    assert.match(cli(0, ...event, "--dry-run"), /eventBridge.ts/);
+    assert.equal(read(`${dir}/index.ts`), index);
+    assert.ok(!existsSync(join(root, dir, "eventBridge.ts")));
+    assert.match(cli(1, "add", "data-type", "message-", "--action", "acme"), /Invalid name/);
+    cli(0, "add", "data-type", "ACME_MESSAGE", "--action", "acme");
+    cli(0, ...event);
+    assert.match(read(`${dir}/events/acmeMessageCreated.ts`), /\(botToken: string\): ACME_MESSAGE"/);
+    assert.equal(read(`${dir}/index.ts`).match(/registerDataTypeClass\(/g).length, 1);
+});
 
 /** An in-memory repository with just what the generators read. */
 function repo(files = {}) {
@@ -49,6 +85,7 @@ test("render replaces every token and rejects leftovers", () => {
     assert.equal(render("__VENDOR___X __Vendor__ __vendor__", { VENDOR: "TG", Vendor: "Tg", vendor: "tg" }), "TG_X Tg tg");
     assert.throws(() => render("__Missing__", {}), /Unreplaced placeholder __Missing__/);
     assert.equal(render("resolve(__dirname)", {}), "resolve(__dirname)");
+    assert.equal(render("__A__", { A: "__B__", B: "replacement" }), "__B__");
 });
 
 test("insertAtMarker keeps indentation, skips duplicate single lines, inserts blocks whole", () => {
@@ -204,4 +241,112 @@ test("add refuses actions not created by the generator", () => {
         "actions/discord-action/src/client.ts": "export async function getDiscordClient(token: string) {}",
     });
     assert.throws(() => addFunction(vfs, "discord", "sendMessage"), /has no `export const CREDENTIAL/);
+});
+
+test("create protects non-Node actions and partial work", () => {
+    for (const file of ["Cargo.toml", "README.md", "src/custom.ts", ".env"]) {
+        const vfs = repo({ [`actions/acme-action/${file}`]: "existing" });
+        assert.throws(() => createAction(vfs, { vendor: "acme" }), /already exists/);
+        assert.deepEqual(vfs.changes(), []);
+    }
+});
+
+test("create escapes text and rejects invalid code and package inputs", () => {
+    const description = 'Send "quoted" messages via C:\\example.';
+    const vfs = createdAction({ displayName: 'Tele "Gram"', description, sdk: "@example/sdk" });
+    assert.equal(JSON.parse(vfs.read("actions/telegram-action/manifest.json")).description, description);
+    assert.ok(vfs.read("actions/telegram-action/src/index.ts").includes(JSON.stringify(description)));
+    assert.ok(vfs.read("actions/telegram-action/README.md").includes(description));
+    for (const invalid of [{ sdk: "--global" }, { sdk: "a&b" }, { credential: "bad!" }, { credential: "class" }, { icon: 'a"' }]) {
+        assert.throws(() => createdAction(invalid));
+    }
+});
+
+test("add rejects ambiguous markers, duplicate identifiers and unsafe names", () => {
+    assert.throws(() => insertAtMarker("// @codezero:events-section", "events", "X", "x"), /has no/);
+    assert.throws(() => insertAtMarker("// @codezero:list\n// @codezero:list", "list", "X", "x"), /Duplicate/);
+    const vfs = createdAction();
+    addFunction(vfs, "telegram", "sendMessage");
+    const before = vfs.changes();
+    assert.throws(() => addFunction(vfs, "telegram", "sendMessage", { group: "other" }), /already exists/);
+    assert.throws(() => addFunction(vfs, "../telegram", "getMessage"), /vendor/);
+    assert.throws(() => addFunction(vfs, "telegram", "getMessage", { group: "../../outside" }), /Invalid/);
+    assert.throws(() => addFunction(vfs, "telegram", "getMessage", { returns: "TELEGRAM_.*" }), /Invalid/);
+    assert.throws(() => addEvent(vfs, "telegram", "../messageCreated"), /Invalid/);
+    assert.throws(() => addDataType(vfs, "telegram", []), /Invalid/);
+    assert.deepEqual(vfs.changes(), before);
+});
+
+// Execute the rendered bridge with in-memory replacements for the SDK and timer.
+test("bridge isolates failures and reconciles deletion during an asynchronous start", async () => {
+    const vfs = createdAction();
+    addEvent(vfs, "telegram", "messageCreated");
+    const source = vfs.read("actions/telegram-action/src/eventBridge.ts").replace(/^import .*$/gm, "");
+    const js = stripTypeScriptTypes(source).replace(/^export /gm, "");
+    const logs = [];
+    let tick;
+    const bridge = new Function("CodeZeroEvent", "CREDENTIAL", "console", "setTimeout",
+        js + "\nreturn { startEventBridge, fireEvent };")(
+        { connected: "connected", flowDeleted: "deleted", flowUpdated: "updated" }, "apiToken",
+        { error: (...args) => logs.push(args) }, (fn) => { tick = fn; }
+    );
+    const handlers = {};
+    const calls = [];
+    const action = {
+        on: (key, fn) => { handlers[key] = fn; },
+        flows: ["bad", "good", "good", "good"].map((token, flowId) => ({
+            type: "TelegramMessageCreated", flowId,
+            settings: [{ flowSettingId: "apiToken", value: { kind: { oneofKind: "stringValue", stringValue: token } } }],
+        })),
+        fire(id) {
+            calls.push(id);
+            if (id === 1) throw new Error("private");
+            if (id === 2) return Promise.reject("private");
+        },
+    };
+    await bridge.fireEvent(action, "TelegramMessageCreated", "good", {});
+    assert.deepEqual(calls, [1, 2, 3]);
+    const starts = [];
+    const pending = Promise.withResolvers();
+    let stops = 0;
+    bridge.startEventBridge(action, async (_, token) => {
+        starts.push(token);
+        if (token === "bad") throw new Error("private");
+        await pending.promise;
+        return () => { stops++; };
+    });
+    handlers.connected();
+    tick();
+    await new Promise(setImmediate);
+    handlers.updated();
+    tick();
+    await new Promise(setImmediate);
+    assert.deepEqual(starts, ["bad", "good"]);
+    action.flows = [];
+    handlers.deleted();
+    tick();
+    pending.resolve();
+    await new Promise(setImmediate);
+    assert.equal(stops, 1);
+    assert.equal(logs.length, 3);
+    assert.doesNotMatch(JSON.stringify(logs), /private/);
+});
+
+test("rendered error handler preserves local errors and hides SDK messages", () => {
+    class RuntimeError extends Error {
+        constructor(code, message) {
+            super(message);
+            this.code = code;
+        }
+    }
+    const source = createdAction().read("actions/telegram-action/src/helpers.ts").replace(/^import .*$/gm, "");
+    const js = stripTypeScriptTypes(source).replace(/^export /gm, "");
+    const handle = new Function("RuntimeError", js + "\nreturn handleTelegramError;")(RuntimeError);
+    const local = new RuntimeError("TELEGRAM_MISSING_TOKEN", "Check credentials.");
+    assert.throws(() => handle(local), (error) => error === local);
+    for (const raw of ["private", new Error("private"), { message: "private" }]) {
+        assert.throws(() => handle(raw, "ERROR_SENDING_MESSAGE", "Delivery failed."), {
+            code: "ERROR_SENDING_MESSAGE", message: "Delivery failed.",
+        });
+    }
 });
