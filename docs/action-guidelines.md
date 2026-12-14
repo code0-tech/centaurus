@@ -3,12 +3,33 @@ title: Action Design Guidelines
 description: Rules for designing actions that behave the same way, so flows built with one action feel familiar in every other.
 ---
 
-These guidelines describe **what** a good action looks like and **why**. The
-[skills][skills] describe **how** to build one step by step, and
-the [`review-action`][review-action] checklist checks a
-change against the rules below by their ID.
+# Action Design Guidelines
 
-Rules that can be checked by a machine are enforced by the linter:
+This guide defines requirements and exceptions for TypeScript actions using Hercules.
+The [skills][skills] describe procedures, the [templates][templates] provide a
+starting point, and the [linter][linter] checks part of the contract. Flag
+disagreements for a decision in review. Preserve published contracts while
+resolving them. Rust actions have a separate SDK and are outside this guide.
+
+## How actions work
+
+Aquila loads the metadata registered in `src/index.ts`. The editor uses it to
+offer nodes, bind inputs and describe output fields. Saved flows refer to
+those identifiers. At runtime a function receives context and arguments,
+calls the vendor and maps the response. A trigger supplies the payload that
+starts a flow. Hercules export exposes metadata without exercising these paths.
+
+Choose authentication and event delivery independently before generating code.
+
+| Model | Where to start | What to preserve |
+| --- | --- | --- |
+| Per-call accounts | Generated client and [Discord][discord-action] | Required credential on calls and account-bound listeners |
+| Project configuration | [Twilio][twilio] | Configuration identifiers and context lookup |
+| Persistent connections | [Discord bridge][bridge] | Listener ownership, reconnects and cleanup |
+| REST webhooks | [Stripe events][stripe] | Hercules Rest settings, wrapper payload and registration. Verify sender validation separately. |
+| Stateless calls or polling | A request client or a scheduled worker | Request isolation, bounded polling and cursor state where applicable |
+
+## Verification
 
 ```bash
 npm run lint                      # every TypeScript action
@@ -19,11 +40,15 @@ Its findings name the rule they check. A justified exception goes into the
 action's `package.json`, always with a reason:
 
 ```json
-"lint": {
-  "ignore": {
-    "EVT-01": {
-      "reason": "commandName and description define the slash command",
-      "targets": ["DiscordSlashCommandInvoked"]
+{
+  "lint": {
+    "ignore": {
+      "EVT-01": {
+        "reason": "commandName and description define the slash command",
+        "targets": [
+          "DiscordSlashCommandInvoked"
+        ]
+      }
     }
   }
 }
@@ -33,17 +58,27 @@ A string instead of an object (`"EVT-01": "reason"`) ignores the rule for the
 whole action. An ignore without a reason is an error, one that matches nothing
 a warning.
 
-The reference implementation is [`actions/discord-action`][discord-action].
-When this document and that action disagree, open an issue: either the action
-or the rule is wrong.
+Use targeted exceptions with a non-empty reason. `LINT-01` rejects invalid
+configuration, `LINT-02` warns about unused entries. A failed export (`PKG-06`)
+cannot be ignored. Lint uses `npm ci` with a lockfile when installation is needed.
+`--no-install` requires a working local Hercules CLI even in CI. `--report` is
+for surveys and returns success despite findings. The per-action CI lint job
+is currently advisory. The generated action smoke test is blocking.
 
-**Keywords.** **MUST** is a hard rule; breaking it needs a reason in the PR.
-**SHOULD** is the default; deviate when the vendor leaves no sensible
-alternative, and say why. **MAY** is a pattern that is allowed, not expected.
+| Rule | Evidence |
+| --- | --- |
+| NAME-01 / NAME-06 | Lint checks exported prefixes and scans literal TypeScript identifiers for duplicates. Review dynamic registrations separately. |
+| FUNC-01 | Lint compares signature names, order and optionality with metadata. Call `run` with distinct values to test actual binding. |
+| DATA-01 | Mapper tests compare all keys, nested values, missing data and schema parsing. |
+| CRED-01 / SEC-01 | Source and name heuristics miss indirect reads and sensitive error text. Test redaction and account isolation. |
+| EVT-07 | Trace verification end to end and prove invalid requests never start a flow. |
+| COMPAT-02 | Compare exports against the PR base, then review error codes, defaults and saved-flow behaviour. |
+| PKG-02 / PKG-06 | Inspect SDK externals and test the built artifact. Compare exported identifiers with registrations. |
 
-**Scope.** The rules apply to every action. Code examples and file names refer
-to the TypeScript actions built on `@code0-tech/hercules`; the Rust actions
-(`hercules-sdk`) follow the same rules with their own file layout.
+**MUST** requires compliance or an explicitly reviewed exception.
+**SHOULD** gives the default and calls for explaining deviations.
+**MAY** marks optional patterns. A lint suppression records a tooling
+exception and does not by itself approve a contract change.
 
 ## Contents
 
@@ -90,10 +125,9 @@ change belongs in the action's event bridge, not in a flow that calls a
 function on a timer.
 
 **SCOPE-05 — Use the official SDK. (SHOULD)**
-Prefer the vendor's official Node SDK. Fall back to `fetch` only if there is
-none or it is unmaintained.
-*Why:* auth, retries, rate limits and pagination are the vendor's problem,
-not ours.
+Prefer a maintained official SDK when it covers the required operations.
+Use `fetch` when it offers better coverage, smaller dependencies or clearer
+control over retries. Document timeouts, pagination and rate limits.
 
 ## 2. Naming
 
@@ -103,11 +137,12 @@ stored in every flow that uses them.
 **NAME-01 — Prefix every identifier with the vendor. (MUST)**
 Functions, data types, events and error codes all carry the vendor:
 `discordSendMessage`, `DISCORD_MESSAGE`, `DiscordMessageCreated`,
-`DISCORD_UNKNOWN_CHANNEL`. The one exception are the per-function fallback
+`DISCORD_UNKNOWN_CHANNEL`. The exception is the family of per-function fallback
 codes `ERROR_<VERB>ING_<NOUN>` passed to `handle<Vendor>Error` (ERR-02).
 
 **NAME-02 — Casing per kind. (MUST)**
-Each kind of identifier has one fixed casing:
+Use these conventions for new identifiers. Keep existing identifiers,
+generated vendor names and inherited adapter fields stable (COMPAT-01).
 
 | Kind | Pattern | Example |
 |---|---|---|
@@ -149,27 +184,26 @@ the other action's node.
 
 ## 3. Credentials
 
-**CRED-01 — Credentials are passed per call. (SHOULD)**
-The credential is the **first, required parameter of every function** and the
-**first, required setting of every event**, with the **same name everywhere**
-in the action (`botToken`, `apiKey`, `accessToken`). The action itself has no
-configuration.
-*Why:* one running action serves any number of accounts, and a flow shows
-which account it uses.
+**CRED-01 — Per-call credentials. (SHOULD)**
+Use this model when flows select an account per operation. Put the same
+required credential first in each authenticated function and each listener
+bound to that account. Public operations and REST adapter settings do not
+need an artificial credential.
 
-**CRED-02 — Action configuration only for one-account-per-project vendors. (MAY)**
-When a vendor has exactly one account per project by nature, the credential
-MAY be action configuration (`context.matchedConfig.findConfig(...)`, see
-`twilio-action`). Mixing both models within one action is not allowed.
+**CRED-02 — Action configuration. (MAY)**
+Use project configuration for shared vendor accounts. Resolve values from
+`context.matchedConfig.findConfig(...)` and validate them before use. Keep
+signing secrets separate from outbound API credentials. Document the source
+and purpose of each secret. Preserve existing authentication contracts.
 
 **CRED-03 — Never read credentials from the environment. (MUST)**
 Environment variables are for the connection to the runtime (`HERCULES_*`) and
 for operational settings (ports, public URLs), never for vendor accounts.
 
-**CRED-04 — Cache clients per credential, never cache a failure. (MUST)**
-Vendor clients are created once per credential and reused. A failed login is
-removed from the cache so the next call retries. Clients nobody uses SHOULD be
-released after an idle timeout unless an event needs them.
+**CRED-04 — Isolate client state. (MUST)**
+Stateless requests may create clients on demand. Scope reused clients to
+the account and configuration, coalesce concurrent starts, evict failed
+logins and release idle connections. Handle rotation and flow deletion.
 
 **CRED-05 — Validate the credential early. (SHOULD)**
 An empty or whitespace credential fails with a clear error
@@ -189,9 +223,10 @@ follow-up `get`. `void` is for functions where there really is nothing
 (acknowledging an interaction).
 
 **FUNC-03 — Inputs from flows are loose; normalise them. (MUST)**
-Trim strings. Treat `""`, `null` and `undefined` the same for optional
-parameters ("not set"). Coerce numbers that arrive as strings. Keep these
-helpers (`cleanString`, `cleanUrl`) in `helpers.ts`.
+Normalise identifiers and optional filters according to their contract.
+Preserve whitespace in message bodies, signed bytes and opaque values.
+Distinguish omitted values from explicit clears, `false` and `0`. Validate
+numeric conversions and reject invalid or out-of-range values.
 
 **FUNC-04 — Validate before calling the vendor. (SHOULD)**
 Reject input that can't work (empty message, invalid URL, out-of-range
@@ -227,12 +262,15 @@ without the decorator machinery.
 
 **DATA-01 — Every field is always present. (MUST)**
 A mapper fills every field its schema declares; what the vendor didn't send
-is `null`, never a missing key.
+is `null` where nullable. Use a documented schema-valid default when
+required by an existing contract. Reject missing required data otherwise.
+Apply this recursively. Generated OpenAPI shapes may need an explicit
+output mapper or wrapper to satisfy this rule without editing generated files.
 *Why:* a flow that reads a missing key fails with `ReferenceValueNotFound`
 instead of seeing an empty value.
 
 **DATA-02 — Optional means `.nullish()`. (MUST)**
-Fields the vendor may omit are `.nullish()`, not `.optional()`, so mappers can
+In hand-written output schemas, fields the vendor may omit are `.nullish()`, not `.optional()`, so mappers can
 return `null` and flow-built inputs may leave them out.
 
 **DATA-03 — Curate, don't dump. (SHOULD)**
@@ -241,7 +279,7 @@ response. Add fields when someone needs them — adding is safe (COMPAT-03),
 removing is not.
 
 **DATA-04 — Plain, portable values. (MUST)**
-Values use one representation across all actions:
+For new hand-written types use the following representations. Preserve generated and published wire formats and document deviations.
 
 | Value | Representation |
 |---|---|
@@ -253,7 +291,7 @@ Values use one representation across all actions:
 | URLs | absolute `string` |
 
 **DATA-05 — Enums tolerate growth. (MUST)**
-A mapper from a vendor enum maps values it doesn't know to `"unknown"` instead
+A mapper for an extensible output enum maps values it doesn't know to `"unknown"` instead
 of throwing.
 *Why:* vendors add values without notice; a new channel type must not break
 every flow that reads channels.
@@ -269,18 +307,19 @@ one mapper per shape and test that both produce the same keys.
 
 ## 6. Events
 
-**EVT-01 — Settings are credential plus filters. (MUST)**
-The first setting is the credential (CRED-01). Every other setting is an
-optional filter, and **an empty filter matches everything** — the setting's
-description says so ("Empty reacts to every channel"). A setting that
-configures the trigger itself rather than filtering it (the name of a slash
-command the action registers) MAY be required; declare it as a lint exception
-with that reason.
+**EVT-01 — Distinguish filters from trigger configuration. (MUST)**
+For account-bound listeners follow CRED-01. Optional filters default to
+matching all when empty unless the published contract specifies otherwise.
+Describe that behaviour. Required trigger configuration such as a slash
+command name is valid. Record a targeted exception if lint mistakes it for
+a filter. REST routing, authentication and hidden schema settings follow
+the adapter contract, including required values and defaults.
 
-**EVT-02 — The payload is a data type. (MUST)**
-The event signature returns a data type, and the payload passes through the
-same mapper the functions use, so an event's payload and a `get` of the same
-object look identical (DATA-01).
+**EVT-02 — Declare the payload. (MUST)**
+Runtime events return a registered payload type. Use the same mapper for
+equivalent function and event objects. REST events extending `Rest` keep
+`REST_ADAPTER_INPUT<Payload>`, the registered payload schema and
+`registerEventClass`. Runtime listeners use `registerRuntimeEventClass`.
 
 **EVT-03 — No self-triggering loops. (MUST)**
 An event ignores what the action itself caused where that could start the
@@ -288,22 +327,24 @@ same flow again (messages sent by the bot, updates written by the action),
 and `@Description` says what is ignored.
 
 **EVT-04 — Listeners never crash the action. (MUST)**
-Vendor callbacks catch and log every error. Flows are fired with
-`Promise.allSettled`, so one failing flow doesn't stop the others.
+Catch synchronous throws and rejected promises. Isolate each credential
+and each matching flow. Log safe context only (SEC-01).
 
-**EVT-05 — Listen only for what flows need. (SHOULD)**
-The event bridge follows the flows: it opens listeners or webhooks for the
-credentials that event flows use, and releases them when the last flow using
-them is deleted. Sync on `flowUpdated` / `flowDeleted` is debounced.
+**EVT-05 — Manage listener lifetime. (SHOULD)**
+For persistent connections and polling, reconcile the latest flow state,
+serialize overlapping updates, release unused resources and stop timers.
+Debounce bursts when useful. Shared REST endpoints need no per-flow listener.
 
 **EVT-06 — Respect vendor deadlines. (MUST)**
 If the vendor requires an answer within a deadline (Discord interactions
-within 3 s, webhooks within a few seconds), the bridge acknowledges first and
-lets the flow answer afterwards. Document the deadline in the README.
+within 3 s, webhooks within a few seconds), verify the request first and acknowledge within the deadline.
+Defer processing only when the protocol permits it. Document the deadline in the README.
 
 **EVT-07 — Webhook events verify the sender. (MUST)**
 Events received over HTTP check the vendor's signature or secret before
-firing any flow.
+firing any flow. Identify the component responsible for verification,
+preserve raw bytes when required, reject missing or invalid signatures and
+handle replays according to the protocol. Registration alone proves nothing.
 
 ## 7. Errors
 
@@ -313,7 +354,7 @@ errors into `RuntimeError`s. A stack trace or an SDK class name never reaches
 the user.
 
 **ERR-02 — Codes are stable and specific. (MUST)**
-Error codes are upper snake and vendor-prefixed (NAME-02). Map the vendor
+Use upper snake case with the prefix and fallback exception in NAME-01. Map the vendor
 errors a user can fix (unknown id, missing permission, invalid input,
 expired token) to their own codes; keep a generic
 `<VENDOR>_API_ERROR_<code>` for the rest and a fallback per function
@@ -322,7 +363,7 @@ expired token) to their own codes; keep a generic
 **ERR-03 — Messages help the user fix it. (SHOULD)**
 An error message says what went wrong and, where known, what to do
 ("Missing permissions: the bot needs *Manage Roles* in this server"). It
-includes the vendor's message, never credentials.
+uses trusted wording. Never forward raw vendor messages, bodies or stack traces to flows or logs.
 
 **ERR-04 — Fail, don't fake. (MUST)**
 A function that couldn't do its job throws. It never returns an empty object,
@@ -334,7 +375,7 @@ nothing".
 **TEXT-01 — Every node is fully described. (MUST)**
 Functions have `@Name`, `@Description`, `@Documentation`, `@DisplayMessage`
 and `@DisplayIcon`; events and data types the subset they support. Every
-parameter and setting has a name and a description.
+user-visible parameter and setting has a name and a description. Inherited hidden REST fields keep their adapter metadata.
 
 **TEXT-02 — Consistent style. (MUST)**
 Every text follows the style of its kind:
@@ -342,11 +383,11 @@ Every text follows the style of its kind:
 | Text | Style | Example |
 |---|---|---|
 | `@Name` | Sentence case, verb first for functions, no period | "Send message" |
-| `@Description` | One sentence, ends with a period | "Send a message to a channel." |
+| `@Description` | Short sentences ending with periods | "Send a message to a channel." |
 | `@Documentation` | Markdown; behaviour, limits, what is returned | "Reads the latest messages … At most 100 per call." |
-| `@DisplayMessage` | Short, interpolates the key parameters | "Send message to ${channelId}" |
+| `@DisplayMessage` | Short, may interpolate safe key parameters | "Send message to ${channelId}" |
 | Parameter name | Sentence case, abbreviations as written | "Channel ID", "API token" |
-| Parameter description | One sentence; for optional ones, what empty means | "Empty reads 50." |
+| Parameter description | Short description including what an omitted optional value means | "Empty reads 50." |
 
 **TEXT-03 — `en-US` first. (MUST)**
 Every text exists in `en-US`. Further locales MAY be added, but never instead
@@ -368,22 +409,21 @@ Changing them breaks flows that already exist.
 **COMPAT-01 — These are the public contract. (MUST)**
 Function, data type and event identifiers; parameter `runtimeName`s and event
 setting identifiers, their order and optionality; data type field names and
-types; error codes.
+types, function returns, event payloads, defaults and error codes.
 
 **COMPAT-02 — Breaking changes are avoided, and called out when unavoidable. (MUST)**
 Breaking: renaming or removing anything in COMPAT-01, making an optional
 parameter or setting required, changing a field's type, narrowing an enum.
-If a break is unavoidable, the PR title and description say so.
+Preserve existing nodes in place. A proposed break requires a separate
+migration decision, impact analysis and a migration plan for saved flows.
 
 **COMPAT-03 — Prefer additive changes. (SHOULD)**
-Safe: new functions, events and data types; new optional parameters at the
-end; new `.nullish()` fields; new enum values (consumers already handle
-`"unknown"`, DATA-05).
+Append optional parameters or settings with defaults preserving old
+behaviour. Test older inputs before adding nullable fields or enum values.
 
-**COMPAT-04 — Replace, then retire. (SHOULD)**
-Instead of changing a node incompatibly, add a new one (`…V2` or a better
-name), mark the old one as deprecated in its `@Description` and README, and
-remove it in a later, announced release.
+**COMPAT-04 — Replace and deprecate. (SHOULD)**
+Add a distinct node for incompatible behaviour, document the replacement
+in the old description and README, and keep the original registered.
 
 ## 10. Security and privacy
 
@@ -424,10 +464,10 @@ The one-sentence description of the action is identical in `src/index.ts`,
 `manifest.json` and `README.md`.
 
 **PKG-05 — The README is the user manual. (MUST)**
-It contains: the credential model, a functions table, an events table with
+It contains: the credential model, tables for supported functions and events with
 settings, the note that payloads always carry every field (DATA-01), the
 vendor setup (scopes, intents, webhook URL, deadlines) and a table of
-environment variables beyond the `HERCULES_*` defaults.
+environment variables beyond the runtime connection settings.
 
 **PKG-06 — Tested. (MUST)**
 `typecheck`, `test`, `build` and `hercules export` pass, and the export
@@ -440,3 +480,9 @@ tested. See [`test-action`][test-action].
 [create-action]: https://github.com/code0-tech/centaurus/blob/main/.skills/create-action/SKILL.md
 [test-action]: https://github.com/code0-tech/centaurus/blob/main/.skills/test-action/SKILL.md
 [discord-action]: https://github.com/code0-tech/centaurus/tree/main/actions/discord-action
+
+[templates]: https://github.com/code0-tech/centaurus/tree/main/scripts/action-cli/templates
+[linter]: https://github.com/code0-tech/centaurus/blob/main/scripts/lint-actions.mjs
+[twilio]: https://github.com/code0-tech/centaurus/tree/main/actions/twilio-action
+[bridge]: https://github.com/code0-tech/centaurus/blob/main/actions/discord-action/src/eventBridge.ts
+[stripe]: https://github.com/code0-tech/centaurus/tree/main/actions/stripe-action/src/events

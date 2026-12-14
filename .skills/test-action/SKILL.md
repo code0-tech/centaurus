@@ -33,7 +33,7 @@ export itself):
 npm run lint -- <vendor>-action
 ```
 
-Fix every `error`. A finding that is wrong for this action goes into
+Separate existing findings from regressions and fix new errors. A finding that is wrong for this action goes into
 `"lint": { "ignore": … }` in its `package.json` **with a reason** — see the
 top of the guidelines. Don't add an ignore just to get green.
 
@@ -42,10 +42,12 @@ module exactly as the runtime would receive it. Check that the counts match
 what you registered:
 
 ```bash
-node -e "const m=require('./module.json');for(const k of ['definitionDataTypes','functionDefinitions','flowTypes'])console.log(k,m[k].length)"
+node -e "const m=require('./module.json');for(const k of ['definitionDataTypes','runtimeFunctionDefinitions','runtimeFlowTypes'])console.log(k,m[k].length)"
 ```
 
-and skim the entries you added (names, parameters, signature). Don't commit
+Compare the identifiers and signatures to registrations and the base export.
+If the SDK emits `functionDefinitions` or `flowTypes` inspect those arrays
+instead. Missing groups need investigation. Don't commit
 `module.json`.
 
 CI (`.gitlab-ci.yml`, `test-node` and `lint-node`) runs `npm ci`,
@@ -68,9 +70,8 @@ the `functions` and `events` lists complete. The tests then check for each
 class:
 
 - it is registered in `src/index.ts`,
-- the credential is the first, required parameter / setting and starts the
-  signature,
-- the `@Parameter` list matches the signature and `run()`.
+- generated per-call credentials come first. For configured clients test configuration resolution and for REST events test adapter settings,
+- parameter names match the signature and the method arity agrees. Call `run` with distinct values and omitted optional inputs to check actual binding.
 
 Decorator metadata is read with `Reflect.getMetadata(key, Class)`:
 `hercules:function_parameters`, `hercules:signature`, `hercules:flow_settings`.
@@ -105,7 +106,7 @@ the `"unknown"` fallback, `toEventPayload` (undefined → null).
 
 - vendor error codes map to the expected `RuntimeError` code
   (`expect(() => handleVendorError({ code: 50027, message: "…" })).toThrow(/VENDOR_…/)`),
-- an existing `RuntimeError` passes through unchanged,
+- trusted local `RuntimeError` values pass through and raw vendor messages stay out of logs and public errors,
 - a missing / blank credential is rejected
   (`await expect(getVendorClient("   ")).rejects.toBeInstanceOf(RuntimeError)`).
 
@@ -121,7 +122,10 @@ vi.mock("../src/client.js", () => ({
 const { VendorSendMessageFunction } = await import("../src/functions/messaging/vendorSendMessage.js");
 ```
 
-The fake records what was called so the test can assert on it. Example:
+Assert the recorded arguments, mapped response and safe failure messages.
+Use fake timers for overlapping updates, account failures and listener cleanup.
+Test both successful and rejected dispatch, including synchronous throws.
+For REST webhooks verify that missing or invalid signatures never start flows. Example:
 `discord-action/test/slashCommands.test.ts`.
 
 ## 3. When a check fails

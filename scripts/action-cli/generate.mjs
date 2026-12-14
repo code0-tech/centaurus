@@ -10,7 +10,7 @@
  * later through `@codezero:<name>` marker comments: new lines are inserted
  * directly above the marker.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,10 +37,11 @@ export const ACTION_TEMPLATE_FILES = [
  * Reads through to `read(path)` (paths relative to the repo root), keeps all
  * writes in memory. `changes()` lists what would be written.
  */
-export function createVfs(read, list = () => []) {
+export function createVfs(read, list = () => [], directoryExists = (dir) => list(dir).length > 0) {
     const written = new Map();
     const created = new Set();
     return {
+        directoryExists: (dir) => directoryExists(dir) || [...written.keys()].some((p) => p.startsWith(`${dir}/`)),
         exists: (path) => written.has(path) || read(path) !== undefined,
         /** Files below `dir`, on disk and written so far. */
         list: (dir) => [...new Set([...list(dir), ...[...written.keys()].filter((p) => p.startsWith(`${dir}/`))])],
@@ -53,14 +54,25 @@ export function createVfs(read, list = () => []) {
     };
 }
 
+function checkedPath(root, path) {
+    let full = root;
+    for (const part of path.split("/")) {
+        full = join(full, part);
+        if (lstatSync(full, { throwIfNoEntry: false })?.isSymbolicLink()) {
+            throw new Error("Cannot generate through a symbolic link: " + path);
+        }
+    }
+    return full;
+}
+
 export const diskReader = (root) => (path) => {
-    const full = join(root, path);
+    const full = checkedPath(root, path);
     return existsSync(full) ? readFileSync(full, "utf8") : undefined;
 };
 
 export const diskLister = (root) => (dir) => {
     const walk = (rel) => {
-        const full = join(root, rel);
+        const full = checkedPath(root, rel);
         if (!existsSync(full)) return [];
         return readdirSync(full, { withFileTypes: true }).flatMap((e) =>
             e.isDirectory() ? walk(`${rel}/${e.name}`) : [`${rel}/${e.name}`]
@@ -69,9 +81,20 @@ export const diskLister = (root) => (dir) => {
     return walk(dir);
 };
 
+export function diskVfs(root) {
+    return createVfs(diskReader(root), diskLister(root), (dir) => existsSync(checkedPath(root, dir)));
+}
+
 // ---------------------------------------------------------------------------
 // Names
 // ---------------------------------------------------------------------------
+
+// Reserved words, strict-mode bindings and the local client variable in run().
+const RESERVED_PARAMETERS = new Set(`
+    arguments await break case catch class client const continue debugger default delete do else enum eval
+    export extends false finally for function if implements import in instanceof interface let new null
+    package private protected public return static super switch this throw true try typeof var void while with yield
+`.trim().split(/\s+/));
 
 const ACRONYMS = new Map([
     ["api", "API"],
@@ -128,9 +151,14 @@ export function gerund(verb) {
 }
 
 /** Strips a leading vendor prefix: ("telegram", "telegramSendMessage") -> ["send", "message"] */
-function withoutVendor(vendor, name) {
+export function withoutVendor(vendor, name) {
+    validateName(name);
     const ws = words(name);
     return ws[0] === vendor && ws.length > 1 ? ws.slice(1) : ws;
+}
+
+function validateName(name) {
+    if (!/^[a-z][a-z0-9]*(?:[-_ ]+[a-z0-9]+)*$/i.test(name)) throw new Error(`Invalid name "${name}".`);
 }
 
 /**
@@ -139,6 +167,7 @@ function withoutVendor(vendor, name) {
  * otherwise derived from the vendor ("Woocommerce").
  */
 export function vendorNames(vendor, Vendor) {
+    if (!/^[a-z][a-z0-9]*$/.test(vendor)) throw new Error("Invalid vendor.");
     return {
         vendor,
         Vendor: Vendor ?? pascal(words(vendor)),
@@ -169,18 +198,17 @@ export function dataTypeNames(v, nounWords) {
 
 /** Replaces every `__token__` from `values`; fails on tokens left over. */
 export function render(text, values, what = "template") {
-    let out = text;
-    // Longest tokens first, so __VENDOR__ doesn't eat into __VENDOR_SDK__ and friends.
-    for (const key of Object.keys(values).sort((a, b) => b.length - a.length)) {
-        out = out.split(`__${key}__`).join(values[key]);
-    }
-    const left = out.match(/__[A-Za-z][A-Za-z_]*[A-Za-z]__/);
-    if (left) throw new Error(`Unreplaced placeholder ${left[0]} in ${what}.`);
-    return out;
+    // Substitute once so text supplied by the user cannot become a second placeholder.
+    const keys = Object.keys(values).sort((a, b) => b.length - a.length);
+    const token = new RegExp(`__(${[...keys, "[A-Za-z][A-Za-z_]*?"].join("|")})__`, "g");
+    return text.replace(token, (match, key) => {
+        if (!Object.hasOwn(values, key)) throw new Error(`Unreplaced placeholder ${match} in ${what}.`);
+        return values[key];
+    });
 }
 
 export function readTemplate(path) {
-    return readFileSync(join(TEMPLATES, path), "utf8");
+    return readFileSync(join(TEMPLATES, path), "utf8").replace(/\r\n/g, "\n");
 }
 
 /**
@@ -191,7 +219,11 @@ export function readTemplate(path) {
 export function insertAtMarker(text, marker, lines, file) {
     const eol = text.includes("\r\n") ? "\r\n" : "\n";
     const rows = text.split(/\r?\n/);
-    const index = rows.findIndex((row) => row.includes(`@codezero:${marker}`));
+    const matches = rows.map((row) => row.trim()).map((line) =>
+        line === `// @codezero:${marker}` || line === `<!-- @codezero:${marker} -->`
+    );
+    const index = matches.indexOf(true);
+    if (index !== matches.lastIndexOf(true)) throw new Error(`Duplicate @codezero:${marker} marker in ${file}.`);
     if (index === -1) {
         throw new Error(`${file} has no "@codezero:${marker}" marker. Add it where new entries belong, or add the code by hand.`);
     }
@@ -202,13 +234,10 @@ export function insertAtMarker(text, marker, lines, file) {
     return rows.join(eol);
 }
 
-/** Replaces the whole line containing `@codezero:<marker>` with `lines`. */
 function replaceMarker(text, marker, lines) {
-    const eol = text.includes("\r\n") ? "\r\n" : "\n";
-    return text
-        .split(/\r?\n/)
-        .flatMap((row) => (row.includes(`@codezero:${marker}`) ? lines : [row]))
-        .join(eol);
+    const inserted = insertAtMarker(text, marker, lines, "README.md");
+    return inserted.split(/\r?\n/).filter((line) => line.trim() !== `<!-- @codezero:${marker} -->`)
+        .join(text.includes("\r\n") ? "\r\n" : "\n");
 }
 
 function edit(vfs, path, fn) {
@@ -233,14 +262,22 @@ export function createAction(vfs, options) {
         throw new Error(`Vendor must be lowercase letters and digits, e.g. "telegram" (got "${options.vendor}").`);
     }
     const displayName = options.displayName?.trim() || pascal(words(vendor));
-    const prefix = /^[A-Za-z][A-Za-z0-9]*$/.test(displayName) && displayName.toLowerCase() === vendor ? displayName : undefined;
+    const prefix = /^[A-Z][A-Za-z0-9]*$/.test(displayName) && displayName.toLowerCase() === vendor ? displayName : undefined;
     const v = vendorNames(vendor, prefix);
-    if (vfs.exists(`${v.dir}/package.json`) || vfs.exists(`${v.dir}/src/index.ts`)) {
+    const targets = [...ACTION_TEMPLATE_FILES, "package.json", "src/eventBridge.ts", "src/events/.gitkeep"];
+    if (vfs.directoryExists(v.dir) || targets.some((file) => vfs.exists(`${v.dir}/${file}`))) {
         throw new Error(`${v.dir} already exists.`);
     }
 
-    const credentialWords = words(options.credential?.trim() || "apiToken");
-    if (credentialWords.length === 0 || !/^[a-z]/.test(credentialWords[0])) throw new Error(`Invalid credential name "${options.credential}".`);
+    if (options.sdk && !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(options.sdk)) {
+        throw new Error("Expected an npm package name for --sdk.");
+    }
+    if (options.icon && !/^(simple|tabler):[\w-]+$/.test(options.icon)) throw new Error("Invalid icon.");
+    if (/[\r\n]|@codezero:/.test(displayName + (options.description ?? ""))) throw new Error("Expected single-line text without markers.");
+    const credential = options.credential?.trim() || "apiToken";
+    validateName(credential);
+    const credentialWords = words(credential);
+    if (RESERVED_PARAMETERS.has(camel(credentialWords))) throw new Error("Invalid credential name.");
     const values = {
         vendor,
         Vendor: v.Vendor,
@@ -253,12 +290,9 @@ export function createAction(vfs, options) {
     };
 
     for (const file of ACTION_TEMPLATE_FILES) {
-        vfs.write(`${v.dir}/${file}`, render(readTemplate(`action/${file}`), values, `action/${file}`));
-    }
-    if (displayName !== v.Vendor) {
-        // A display name that isn't a plain word ("Google Sheets") only shows in texts.
-        edit(vfs, `${v.dir}/src/index.ts`, (t) => t.replace(`content: "${v.Vendor}" }]`, `content: "${displayName}" }]`));
-        edit(vfs, `${v.dir}/README.md`, (t) => t.replace(`# ${v.Vendor} Action`, `# ${displayName} Action`));
+        const escape = (value) => file === "README.md" ? value : JSON.stringify(value).slice(1, -1);
+        vfs.write(`${v.dir}/${file}`, render(readTemplate(`action/${file}`),
+            { ...values, DESCRIPTION: escape(values.DESCRIPTION), DISPLAY_NAME: escape(displayName) }, `action/${file}`));
     }
 
     vfs.write(`${v.dir}/package.json`, `${JSON.stringify(packageJson(vendor, options.referencePackage), null, 2)}\n`);
@@ -337,7 +371,7 @@ export function enableEvents(vfs, v) {
     if (vfs.exists(bridge)) return;
 
     vfs.write(bridge, render(readTemplate("nodes/eventBridge.ts"), { Vendor: v.Vendor }, "eventBridge.ts"));
-    vfs.write(`${v.dir}/src/events/.gitkeep`, "");
+    if (!vfs.exists(`${v.dir}/src/events/.gitkeep`)) vfs.write(`${v.dir}/src/events/.gitkeep`, "");
     edit(vfs, `${v.dir}/src/index.ts`, (t) => {
         t = insertAtMarker(t, "imports", 'import { startEventBridge } from "./eventBridge.js";', "src/index.ts");
         return insertAtMarker(t, "event-bridge", "startEventBridge(action);", "src/index.ts");
@@ -388,7 +422,9 @@ function findDataType(vfs, v, id) {
         if (!file.startsWith(`${v.dir}/src/data_types/`) || !file.endsWith(".ts")) continue;
         const text = vfs.read(file) ?? "";
         if (!new RegExp(`@Identifier\\(\\s*["'\`]${id}["'\`]`).test(text)) continue;
-        const type = text.match(/export\s+type\s+(\w+)/)?.[1];
+        const types = [...text.matchAll(/export\s+type\s+(\w+)/g)].map((match) => match[1]);
+        const expected = dataTypeNames(v, id.split("_").slice(1).map((w) => w.toLowerCase())).type;
+        const type = types.includes(expected) ? expected : types.length === 1 ? types[0] : undefined;
         return { id, file: file.slice(v.dir.length + 1), type };
     }
     return undefined;
@@ -410,6 +446,7 @@ const relativeImport = (fromFile, toFile) => {
  */
 export function addDataType(vfs, vendor, nounWords) {
     const v = existingAction(vfs, vendor);
+    if (!nounWords.length || nounWords.some((word) => !/^[a-z0-9]+$/.test(word))) throw new Error("Invalid data type name.");
     const n = dataTypeNames(v, nounWords);
     const existing = findDataType(vfs, v, n.id);
     if (existing || vfs.exists(`${v.dir}/${n.file}`)) throw new Error(`Data type ${n.id} already exists (${v.dir}/${n.file}).`);
@@ -432,6 +469,7 @@ export function addDataType(vfs, vendor, nounWords) {
         return insertAtMarker(t, "mappers", [
             `/** Maps a ${v.Vendor} ${nounWords.join(" ")} to ${n.id}. TODO: map every field of ${n.schema}. */`,
             `export function ${n.mapper}(source: any): ${n.type} {`,
+            `    if (source?.id == null) throw new RuntimeError("${v.VENDOR}_INVALID_RESPONSE", "Missing resource ID.");`,
             "    return {",
             "        id: String(source.id),",
             "    };",
@@ -456,6 +494,7 @@ export function addDataType(vfs, vendor, nounWords) {
             `        // TODO: use a representative ${v.Vendor} object (made-up ids, SEC-04).`,
             `        const result = ${n.mapper}({ id: "example-id" });`,
             "",
+            `        expect(Object.values(result)).not.toContain(undefined);`,
             `        expect(Object.keys(result).sort()).toEqual(Object.keys(${n.schema}.shape).sort());`,
             `        expect(() => ${n.schema}.parse(result)).not.toThrow();`,
             "    });",
@@ -471,6 +510,7 @@ export function addDataType(vfs, vendor, nounWords) {
 function resolveDataType(vfs, v, { explicit, nounWords }, created) {
     if (explicit === "void") return undefined;
     const id = explicit ?? dataTypeNames(v, nounWords).id;
+    if (!/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(id)) throw new Error("Invalid data type identifier.");
     const existing = findDataType(vfs, v, id);
     if (existing) return existing;
 
@@ -499,13 +539,17 @@ export function addFunction(vfs, vendor, name, options = {}) {
 
     const id = `${vendor}${pascal(ws)}`;
     const className = `${v.Vendor}${pascal(ws)}Function`;
+    if (options.group !== undefined) validateName(options.group);
     const group = options.group ? camel(words(options.group)) : plural(nounWords[nounWords.length - 1]);
     const file = `src/functions/${group}/${id}.ts`;
-    if (vfs.exists(`${v.dir}/${file}`)) throw new Error(`${v.dir}/${file} already exists.`);
+    if (vfs.exists(`${v.dir}/${file}`) || vfs.list(`${v.dir}/src`).some((path) =>
+        path.endsWith(".ts") && new RegExp(`@Identifier\\(\\s*["'\`]${id}["'\`]`).test(vfs.read(path))
+    )) throw new Error(`${v.dir}/${file} already exists.`);
 
     const created = [];
     const dataType = resolveDataType(vfs, v, { explicit: options.returns, nounWords }, created);
 
+    if (dataType && !dataType.type) throw new Error(`Missing exported type for ${dataType.id}. Add the function manually.`);
     const element = dataType?.type;
     const tsReturn = !dataType ? "void" : isList ? `${element}[]` : element;
     const signatureReturn = !dataType ? "void" : isList ? `${dataType.id}[]` : dataType.id;
@@ -558,7 +602,9 @@ export function addEvent(vfs, vendor, name, options = {}) {
     const pastVerb = ws[ws.length - 1];
     const id = `${v.Vendor}${pascal(ws)}`;
     const file = `src/events/${vendor}${pascal(ws)}.ts`;
-    if (vfs.exists(`${v.dir}/${file}`)) throw new Error(`${v.dir}/${file} already exists.`);
+    if (vfs.exists(`${v.dir}/${file}`) || vfs.list(`${v.dir}/src`).some((path) =>
+        path.endsWith(".ts") && new RegExp(`@Identifier\\(\\s*["'\`]${id}["'\`]`).test(vfs.read(path))
+    )) throw new Error(`${v.dir}/${file} already exists.`);
 
     enableEvents(vfs, v);
     const created = [];

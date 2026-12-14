@@ -4,23 +4,23 @@ Step-by-step instructions for working on the actions in this repository, written
 for coding agents and humans alike. Each skill lives in its own folder with a
 `SKILL.md` (frontmatter `name` + `description`, then the instructions).
 
-New actions and nodes are generated, not copied:
+The [guidelines](../docs/action-guidelines.md) define requirements and
+exceptions. Skills describe procedures, [templates](../scripts/action-cli/templates)
+supply examples and [lint](../scripts/lint-actions.mjs) checks selected rules.
+Flag conflicts for a decision with the rule and example locations.
 
-```bash
-npm run create -- <vendor>                                   # new action
-npm run add -- <function|event|data-type> <name> --action <vendor>
-```
+For a new TypeScript action, choose the authentication and delivery model first.
+From the repository root, preview the generated per-call scaffold with
+`npm run create -- telegram --yes --dry-run`. For a generated action preview
+a new node with `npm run add -- function sendMessage --action telegram --dry-run`.
+Inspect the paths and rerun without `--dry-run` to write.
 
-The generator templates in [`scripts/action-cli/templates`](../scripts/action-cli/templates)
-are the reference for the file skeleton; CI generates an action from them and
-checks it passes typecheck, tests, build and lint.
-[`actions/discord-action`](../actions/discord-action) is the reference for a
-complete, real integration (mappers, error mapping, event bridge). When a
-skill and these references disagree, fix the skill.
-
-The rules behind the skills — what a good action looks like and why — are in
-[`docs/action-guidelines.md`](../docs/action-guidelines.md). Skills say *how*,
-the guidelines say *what* and *why*, and `review-action` checks the rules by ID.
+For an existing action, identify a sibling node, its registrations, tests and
+README entry. Preserve the contract and follow that layout manually if the
+client, delivery model or markers differ. Never recreate the action to add a node.
+See [Discord](../actions/discord-action) for persistent listeners,
+[Twilio](../actions/twilio-action) for configuration and
+[Stripe](../actions/stripe-action/src/events) for REST adapter events.
 
 | Skill | Use it to |
 |---|---|

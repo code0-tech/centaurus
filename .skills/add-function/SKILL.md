@@ -12,22 +12,27 @@ Reference: `actions/discord-action/src/functions/messaging/discordSendMessage.ts
 
 Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections NAME, FUNC, ERR, TEXT and COMPAT.
 
-## 0. Generate it
+## 0. Inspect the existing action
 
-In an action created with `npm run create`:
+Compare a sibling node, its exported contract, registration, tests and README.
+For changes, edit these together and preserve saved flows (COMPAT). For a new
+node in a compatible scaffold with `CREDENTIAL`, `get<Vendor>Client` and
+`@codezero:` markers, preview from the repository root with `--dry-run`,
+then repeat without that flag. Otherwise follow the same registration and
+test steps manually in the local layout. Do not regenerate the action.
 
 ```bash
-npm run add -- function sendMessage --action telegram [--group messaging] [--returns TELEGRAM_MESSAGE|void]
+npm run add -- function sendMessage --action telegram --group messaging --returns TELEGRAM_MESSAGE --dry-run
 ```
 
-This creates the class below with the credential as its only parameter,
+Without `--dry-run` this creates the class below with the credential as its only parameter,
 registers it in `src/index.ts`, adds it to the `functions` list in
 `test/index.test.ts` and a row to the README. The return type defaults to the
 data type of the noun (`getMessages` → `TELEGRAM_MESSAGE[]`) and is created if
 it doesn't exist. Then fill in the TODOs: further parameters,
-`@Documentation`, the body. Sections 1–4 describe what the result has to look
-like; for older actions without `@codezero:` markers, write it by hand the
-same way.
+`@Documentation`, the body. Use `--returns void` for operations with no result.
+For configured actions follow Twilio's context lookup and omit the per-call
+credential in the example below. Preserve existing authentication and validation.
 
 ## 1. Name it
 
@@ -75,7 +80,7 @@ import { VendorMessageType } from "../../data_types/vendorMessage.js";
 @Parameter({
     runtimeName: "silent",
     name: [{ code: "en-US", content: "Silent" }],
-    description: [{ code: "en-US", content: "Send without a notification." }],
+    description: [{ code: "en-US", content: "Send without a notification. Defaults to false." }],
     optional: true,
 })
 export class VendorSendMessageFunction {
@@ -108,7 +113,7 @@ export class VendorSendMessageFunction {
   same `runtimeName`. `run()` takes `context` first, then the parameters in
   that order. Optional parameters get `optional: true`, `?` in the signature
   and `?` in `run()`.
-- **Credential first.** The first parameter is the credential, required
+- **Per-call model only.** The first parameter is the credential, required
   (discord: `botToken`). Same name in every function and event of the action.
 - **Context.** Name it `_context: unknown` when unused. Use
   `context: FunctionContext` only when reading action configuration
@@ -126,9 +131,8 @@ export class VendorSendMessageFunction {
   of the data type is present (see `add-data-type`). Lists return
   `map(...)` over the results and filter out `null`s the vendor returns for
   inaccessible items.
-- **Inputs from flows are loose.** Trim strings, treat `""` like "not set" for
-  optional parameters, and normalise input data types with small helpers
-  (`cleanString`, `cleanUrl` in discord's `helpers.ts`).
+- **Inputs.** Apply FUNC-03 per parameter. Preserve message whitespace and
+  explicit clears. Map failures to trusted messages without raw SDK details.
 - Keep vendor-specific logic (building payloads, pagination, limits) in
   `helpers.ts` so it can be unit-tested without the class.
 
@@ -148,8 +152,7 @@ In `src/index.ts`: import the class and add
 
 - Renaming `@Identifier` or a parameter's `runtimeName`, removing a
   parameter, or making an optional parameter required **breaks existing flows**.
-  Avoid it; add a new optional parameter or a new function instead. If it is
-  unavoidable, say so explicitly in the PR.
-- Adding an optional parameter at the end is safe.
-- Keep signature, `@Parameter` list, `run()` and README in sync — the
-  parameter test in `test/index.test.ts` catches order mismatches.
+  Add a distinct replacement and keep the original registered.
+- Append optional inputs only with compatible defaults.
+- Keep signature, `@Parameter` list, `run()` and README in sync. The
+  metadata test checks names and arity. Test argument binding with a fake client.

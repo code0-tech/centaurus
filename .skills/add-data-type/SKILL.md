@@ -13,15 +13,20 @@ Reference: `actions/discord-action/src/data_types/discordMessage.ts`,
 
 Rules: [`docs/action-guidelines.md`](../../docs/action-guidelines.md), sections NAME, DATA and COMPAT.
 
-## 0. Generate it
+## 0. Inspect the existing action
 
-In an action created with `npm run create`:
+Compare a sibling node, its exported contract, registration, tests and README.
+For changes, edit these together and preserve saved flows (COMPAT). For a new
+node in a compatible scaffold with `CREDENTIAL`, `get<Vendor>Client` and
+`@codezero:` markers, preview from the repository root with `--dry-run`,
+then repeat without that flag. Otherwise follow the same registration and
+test steps manually in the local layout. Do not regenerate the action.
 
 ```bash
-npm run add -- data-type message --action telegram
+npm run add -- data-type message --action telegram --dry-run
 ```
 
-This creates the schema file, a `map<Vendor><Noun>` mapper in `helpers.ts`,
+Without `--dry-run` this creates the schema file, a `map<Vendor><Noun>` mapper in `helpers.ts`,
 the registration in `src/index.ts` and a mapper test. `add function` and
 `add event` create the data type of their noun the same way when it is
 missing. Then add the fields (sections 2–3) — schema, mapper and test stay in
@@ -83,8 +88,8 @@ export class VendorMessage {}
 
 Add `map<Vendor><Noun>(vendorObject): <Vendor><Noun>Type` to `helpers.ts`.
 
-**Every field the schema declares must be present in the result — use `null`
-for what the vendor did not send, never leave a key out.** A missing key has
+Apply DATA-01 recursively. Use `null` for omitted nullable values, validate
+required fields and preserve documented defaults. A missing key has
 no reference in the flow's value store, so a flow that reads it fails with
 `ReferenceValueNotFound`.
 
@@ -94,7 +99,7 @@ export function mapVendorMessage(msg: VendorSdkMessage): VendorMessageType {
         id: msg.id,
         channelId: msg.channel_id,
         author: mapVendorUser(msg.author),
-        content: msg.text ?? "",
+        content: msg.text,
         editedAt: msg.edited_at ? new Date(msg.edited_at).toISOString() : null,
         createdAt: new Date(msg.created_at).toISOString(),
     };
@@ -114,12 +119,12 @@ types **before** the types that use them.
 
 Add a mapper test (see [`test-action`](../test-action/SKILL.md), "Mapper
 tests"): build a minimal vendor object, map it, and assert that the keys equal
-`Object.keys(<Schema>.shape)` and that `<Schema>.parse(result)` succeeds.
+`Object.keys(<Schema>.shape)` and that `<Schema>.parse(result)` succeeds. Assert the exact value of each omitted field, including nested objects.
 
 ## Generating data types from an OpenAPI spec
 
 For large vendor objects with an official OpenAPI spec (Stripe, Twilio,
-Shopware, GitHub) generate the zod schemas instead of writing them:
+Shopware, GitHub) consider generating schemas. Preserve the existing wire format and map outputs according to DATA-01.
 
 1. Add a `generate:<vendor>-schemas` script to `package.json` that downloads
    the spec into `schemas/`, filters it with
@@ -143,4 +148,4 @@ accepted for generated types. Never edit `src/generated/` by hand.
 ## Changing an existing data type
 
 Removing or renaming a field, or changing its type, breaks flows that read it.
-Adding a `.nullish()` field is safe. Keep the mapper and its test in step.
+Test older inputs when adding a `.nullish()` field. Keep the mapper and its test in step.

@@ -33,10 +33,8 @@ import {
     addEvent,
     addFunction,
     createAction,
-    createVfs,
-    diskLister,
-    diskReader,
-    words,
+    diskVfs,
+    withoutVendor,
 } from "./action-cli/generate.mjs";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,13 +46,13 @@ const REFERENCE_ACTION = "discord-action";
 
 function parseArgs(argv) {
     const positional = [];
-    const options = {};
+    const options = Object.create(null);
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         if (arg.startsWith("--no-")) {
             options[arg.slice(5)] = false;
         } else if (arg.startsWith("--")) {
-            const [key, inline] = arg.slice(2).split("=", 2);
+            const [key, inline] = arg.slice(2).split(/=(.*)/s);
             const next = argv[i + 1];
             if (inline !== undefined) options[key] = inline;
             else if (next !== undefined && !next.startsWith("--") && !["yes", "dry-run"].includes(key)) options[key] = argv[++i];
@@ -72,7 +70,7 @@ function fail(message) {
 }
 
 function run(command, args, cwd) {
-    const shell = process.platform === "win32";
+    const shell = command === "npm" && process.platform === "win32";
     const quote = (a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
     const result = shell
         ? spawnSync([command, ...args].map(quote).join(" "), { cwd, stdio: "inherit", shell: true })
@@ -126,7 +124,7 @@ function apply(vfs, dryRun) {
         if (dryRun) continue;
         const full = join(rootDir, change.path);
         mkdirSync(dirname(full), { recursive: true });
-        writeFileSync(full, change.content);
+        writeFileSync(full, change.content, { flag: change.created ? "wx" : "w" });
     }
 }
 
@@ -135,7 +133,7 @@ function lint(actionName) {
     return run("node", ["scripts/lint-actions.mjs", actionName], rootDir);
 }
 
-const newVfs = () => createVfs(diskReader(rootDir), diskLister(rootDir));
+const newVfs = () => diskVfs(rootDir);
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -180,7 +178,7 @@ async function create(positional, options) {
         console.log(`\n> npm install${answers.sdk ? ` ${answers.sdk}` : ""}`);
         const ok = run("npm", ["install", ...(answers.sdk ? [answers.sdk] : [])], actionDir);
         if (!ok) fail(`npm install failed in ${names.dir}.`);
-        lint(names.action);
+        if (!lint(names.action)) fail("Action created, but lint failed.");
     }
 
     console.log(`
@@ -220,7 +218,7 @@ function add(positional, options) {
         } else if (kind === "event") {
             result = addEvent(vfs, vendor, name, { payload: typeof options.payload === "string" ? options.payload : undefined });
         } else if (kind === "data-type") {
-            result = addDataType(vfs, vendor, words(name).filter((w, i, all) => !(i === 0 && w === vendor && all.length > 1)));
+            result = addDataType(vfs, vendor, withoutVendor(vendor, name));
         } else {
             fail(usage);
         }
@@ -231,12 +229,23 @@ function add(positional, options) {
     apply(vfs, options["dry-run"]);
     if (options["dry-run"]) return;
     if (result.dataTypes?.length) console.log(`\nAlso created data type ${result.dataTypes.join(", ")}.`);
-    if (options.install !== false) lint(`${vendor}-action`);
+    if (options.install !== false && !lint(`${vendor}-action`)) fail("Node added, but lint failed.");
     console.log(`\n✔ Added ${result.id}. Fill in the TODO comments in ${result.file}.`);
 }
 
 const [command, ...rest] = process.argv.slice(2);
 const { positional, options } = parseArgs(rest);
+const allowed = command === "create"
+    ? ["vendor", "name", "sdk", "icon", "credential", "description", "yes", "events"]
+    : ["action", ...(positional[0] === "function" ? ["group", "returns"] : positional[0] === "event" ? ["payload"] : [])];
+for (const [key, value] of Object.entries(options)) {
+    if (![...allowed, "dry-run", "install"].includes(key)) fail(`Unknown option --${key}.`);
+    if (["install", "events"].includes(key) ? value !== false :
+        ["dry-run", "yes"].includes(key) ? value !== true : typeof value !== "string" || !value.trim()) {
+        fail(`Invalid or missing value for --${key}.`);
+    }
+}
+if (positional.length > (command === "create" ? 1 : 2)) fail("Unexpected extra arguments.");
 if (command === "create") await create(positional, options);
 else if (command === "add") add(positional, options);
 else fail("Usage: node scripts/action-cli.mjs <create|add> …  (npm run create / npm run add)");

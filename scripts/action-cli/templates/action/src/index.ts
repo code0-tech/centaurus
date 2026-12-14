@@ -12,7 +12,7 @@ const action = new Action(
     "code0-tech",
     "__ICON__",
     "__DESCRIPTION__",
-    [{ code: "en-US", content: "__Vendor__" }],
+    [{ code: "en-US", content: "__DISPLAY_NAME__" }],
     []
 );
 
@@ -29,8 +29,8 @@ action.on(CodeZeroEvent.connected, () => {
     console.log("Connected to aquila");
 });
 
-action.on(CodeZeroEvent.error, (error: Error) => {
-    console.error("Stream error:", error.message);
+action.on(CodeZeroEvent.error, () => {
+    console.error("Aquila stream failed.");
     console.log("Attempting to reconnect in 5s...");
     setTimeout(() => {
         action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {

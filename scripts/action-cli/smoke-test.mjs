@@ -5,17 +5,18 @@
  * event with `npm run add`, and runs typecheck, tests, build and the linter on
  * it. Fails if the generated code doesn't pass every check.
  *
- * The action and the .gitlab-ci.yml change are removed again afterwards
- * (unless --keep is given).
+ * Runs in a private copy of the tooling and CI file inside the worktree.
  *
  * Usage: node scripts/action-cli/smoke-test.mjs [--keep]
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const rootDir = mkdtempSync(join(repo, ".action-smoke-"));
 const VENDOR = "smoketest";
 const actionDir = join(rootDir, "actions", `${VENDOR}-action`);
 const ciFile = join(rootDir, ".gitlab-ci.yml");
@@ -31,14 +32,13 @@ function run(command, args, cwd = rootDir) {
     if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed`);
 }
 
-if (existsSync(actionDir)) {
-    console.error(`${actionDir} already exists - remove it first.`);
-    process.exit(1);
-}
-
-const ciBefore = readFileSync(ciFile, "utf8");
 let ok = false;
 try {
+    cpSync(join(repo, "scripts"), join(rootDir, "scripts"), { recursive: true });
+    cpSync(join(repo, ".gitlab-ci.yml"), ciFile);
+    const reference = "actions/discord-action/package.json";
+    cpSync(join(repo, reference), join(rootDir, reference));
+    if (keep) console.log(`Keeping ${rootDir}`);
     const cli = (...args) => run("node", ["scripts/action-cli.mjs", ...args]);
     cli("create", VENDOR, "--yes", "--no-install");
     cli("add", "data-type", "message", "--action", VENDOR, "--no-install");
@@ -53,14 +53,20 @@ try {
     run("npm", ["run", "typecheck"], actionDir);
     run("npm", ["test"], actionDir);
     run("npm", ["run", "build"], actionDir);
+    run("npm", ["exec", "--offline", "--", "hercules", "export", "src/index.ts", "-o", "module.json"], actionDir);
+    const contract = JSON.parse(readFileSync(join(actionDir, "module.json"), "utf8"));
+    const functions = contract.runtimeFunctionDefinitions ?? contract.functionDefinitions;
+    const events = contract.runtimeFlowTypes ?? contract.flowTypes;
+    assert.deepEqual(functions.map((f) => f.runtimeName).sort(), ["smoketestDeleteChannel", "smoketestGetMessages", "smoketestSendMessage"]);
+    assert.deepEqual(events.map((e) => e.identifier).sort(), ["SmoketestMemberJoined", "SmoketestMessageCreated"]);
+    assert.deepEqual(contract.definitionDataTypes.map((d) => d.identifier).sort(), ["SMOKETEST_MEMBER", "SMOKETEST_MESSAGE"]);
     run("node", ["scripts/lint-actions.mjs", `${VENDOR}-action`, "--no-install"]);
     ok = true;
 } catch (error) {
     console.error(`\n✖ ${error.message}`);
 } finally {
     if (!keep) {
-        rmSync(actionDir, { recursive: true, force: true });
-        writeFileSync(ciFile, ciBefore);
+        rmSync(rootDir, { recursive: true, force: true });
     }
 }
 

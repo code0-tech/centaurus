@@ -7,11 +7,11 @@
  *   <action>      folder names under actions/ (default: every action with a package.json)
  *   --json        print findings as JSON instead of text
  *   --report      always exit 0 (for surveys of the whole repository)
- *   --no-install  don't install missing dependencies; skip the export-based checks instead
+ *   --no-install  use installed dependencies even in CI; fail if unavailable
  *
  * The contract checks run on the output of `hercules export`, so each action's
  * dependencies are installed first if node_modules is missing (or always in
- * CI) — with `npm ci` whenever there is a lockfile, so a lint run never
+ * CI unless --no-install) — with `npm ci` only, so a lint run never
  * changes package-lock.json.
  *
  * Exceptions live in the action's package.json, always with a reason:
@@ -29,6 +29,7 @@ import {
     lintRepository,
     lintSources,
     lintUniqueness,
+    stripLiterals,
 } from "./lint/rules.mjs";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -41,6 +42,12 @@ const selected = args.filter((a) => !a.startsWith("--"));
 const asJson = flags.has("--json");
 const reportOnly = flags.has("--report");
 const noInstall = flags.has("--no-install");
+for (const flag of flags) {
+    if (!["--no-install", "--json", "--report"].includes(flag)) {
+        console.error(`Unknown lint flag ${flag}`);
+        process.exit(2);
+    }
+}
 
 const toPosix = (p) => p.split(sep).join("/");
 const repoPath = (abs) => toPosix(relative(rootDir, abs));
@@ -106,7 +113,9 @@ function readIdentifiers() {
     for (const actionName of allActions) {
         for (const file of walk(join(actionsDir, actionName, "src"), (f) => f.endsWith(".ts"))) {
             const source = readFileSync(file, "utf8");
+            const code = stripLiterals(source);
             for (const match of source.matchAll(/@Identifier\(\s*["'`]([^"'`]+)["'`]\s*\)/g)) {
+                if (!code.startsWith("@Identifier", match.index)) continue;
                 out.push({
                     id: match[1],
                     actionName,
@@ -119,27 +128,42 @@ function readIdentifiers() {
     return out;
 }
 
-function ensureInstalled(actionDir) {
-    if (existsSync(join(actionDir, "node_modules", ".bin")) && !process.env.CI) return true;
-    if (noInstall) return false;
-    log(`  installing dependencies…`);
-    // npm ci, never npm install: linting must not rewrite package-lock.json.
-    const useCi = existsSync(join(actionDir, "package-lock.json"));
-    const result = run("npm", [useCi ? "ci" : "install"], actionDir);
-    if (result.status !== 0) log(result.stdout, result.stderr);
-    return result.status === 0;
+function herculesBin(actionDir) {
+    return join(actionDir, "node_modules", ".bin", process.platform === "win32" ? "hercules.cmd" : "hercules");
 }
 
-function exportModule(actionDir) {
+function installError(actionDir) {
+    if (existsSync(herculesBin(actionDir)) && (noInstall || !process.env.CI)) return;
+    if (noInstall) return "Missing local Hercules CLI. Install dependencies before using --no-install.";
+    if (!existsSync(join(actionDir, "package-lock.json"))) return "npm ci requires package-lock.json.";
+    log("  installing dependencies…");
+    if (run("npm", ["ci"], actionDir).status !== 0) return "npm ci failed. Check dependencies and the lockfile.";
+}
+
+function exportModule(actionDir, indexSource) {
     const tmp = mkdtempSync(join(tmpdir(), "centaurus-lint-"));
     const out = join(tmp, "module.json");
     try {
-        const bin = join(actionDir, "node_modules", ".bin", process.platform === "win32" ? "hercules.cmd" : "hercules");
-        const result = run(bin, ["export", "src/index.ts", "-o", out], actionDir);
-        if (result.status !== 0 || !existsSync(out)) {
-            return { error: (result.stderr || result.stdout || "hercules export failed").trim().split("\n").slice(-5).join("\n") };
+        const result = run(herculesBin(actionDir), ["export", "src/index.ts", "-o", out], actionDir);
+        if (result.status !== 0 || !existsSync(out)) return { error: "hercules export failed. Check src/index.ts and dependencies." };
+        const module = JSON.parse(readFileSync(out, "utf8"));
+        module.runtimeFunctionDefinitions ??= module.functionDefinitions;
+        module.runtimeFlowTypes ??= module.flowTypes;
+        const groups = [module.runtimeFunctionDefinitions, module.runtimeFlowTypes, module.definitionDataTypes];
+        if (!groups.some(Array.isArray) || groups.some((group) => group !== undefined && !Array.isArray(group))) {
+            return { error: "Unrecognized Hercules export format." };
         }
-        return { module: JSON.parse(readFileSync(out, "utf8")) };
+        // A missing or empty group cannot represent an explicit registration.
+        const registrations = [/\bregisterRuntimeFunction\s*\(/, /\bregister(?:Runtime)?EventClass\s*\(/, /\bregisterDataTypeClass\s*\(/];
+        if (registrations.some((pattern, i) => pattern.test(indexSource) && !groups[i]?.length)) {
+            return { error: "Hercules export is missing registered functions, events or data types." };
+        }
+        if (module.documentation != null && typeof module.documentation !== "string") {
+            return { error: "Invalid Hercules module documentation." };
+        }
+        return { module };
+    } catch {
+        return { error: "Cannot read Hercules export as module JSON." };
     } finally {
         rmSync(tmp, { recursive: true, force: true });
     }
@@ -161,30 +185,28 @@ function lintAction(actionName, shared) {
         source: readFileSync(file, "utf8"),
         isFunction: toPosix(relative(join(actionDir, "src"), file)).startsWith("functions/"),
     }));
-    const configModel = sourceFiles.some((f) => /\bfindConfig\s*\(|\bmatchedConfig\b/.test(f.source));
+    const configModel = sourceFiles.some((f) => /\bfindConfig\s*\(|\bmatchedConfig\b/.test(stripLiterals(f.source)));
     const ownIdentifiers = new Map(
         shared.identifiers.filter((e) => e.actionName === actionName).map((e) => [e.id, { file: e.file, line: e.line }])
     );
 
     // Stage 1: contract
+    const installFailure = installError(actionDir);
+    const indexFile = `${dir}/src/index.ts`;
+    const indexSource = stripLiterals(sourceFiles.find((file) => file.path === indexFile)?.source ?? "");
+    const exported = installFailure ? { error: installFailure } : exportModule(actionDir, indexSource);
     let module;
-    if (ensureInstalled(actionDir)) {
-        const exported = exportModule(actionDir);
-        if (exported.error) {
-            findings.push({ rule: "PKG-06", severity: "error", file: `${dir}/src/index.ts`, target: "export", message: `hercules export failed: ${exported.error}` });
-        } else {
-            module = exported.module;
-            findings.push(
-                ...lintModule(module, {
-                    actionName,
-                    indexFile: `${dir}/src/index.ts`,
-                    locate: (id) => ownIdentifiers.get(id),
-                    configModel,
-                })
-            );
-        }
+    if (exported.error) {
+        findings.push({ rule: "PKG-06", severity: "error", file: indexFile, target: "export", message: exported.error });
     } else {
-        log(`  skipped contract checks: dependencies are not installed`);
+        try {
+            findings.push(...lintModule(exported.module, {
+                actionName, indexFile, locate: (id) => ownIdentifiers.get(id), configModel,
+            }));
+            module = exported.module;
+        } catch {
+            findings.push({ rule: "PKG-06", severity: "error", file: indexFile, target: "export", message: "Invalid Hercules contract metadata." });
+        }
     }
     findings.push(...lintUniqueness(shared.identifiers, actionName));
 

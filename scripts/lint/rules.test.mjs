@@ -126,6 +126,7 @@ test("CRED-01: credential first, required, same name", () => {
     const m2 = validModule();
     m2.runtimeFunctionDefinitions[0].runtimeParameterDefinitions[0].runtimeName = "to";
     m2.runtimeFunctionDefinitions[0].signature = "(to: string, channelId: string, silent?: boolean): ACME_MESSAGE";
+    m2.runtimeFlowTypes = [event("AcmeMessageCreated", [setting("channelId", true)], "(channelId?: string): ACME_MESSAGE")];
     assert.deepEqual(lintModule(m2, { ...ctx, configModel: true }), []);
 });
 
@@ -244,4 +245,34 @@ test("applyIgnores: whole rule, targets, missing reason, unused", () => {
         out.map((f) => `${f.rule}:${f.target}`).sort(),
         ["EVT-01:AcmeB", "LINT-01:NOPE-01", "LINT-01:PKG-02", "LINT-02:EVT-01"].sort()
     );
+});
+
+test("REST adapter settings retain their wire names and required routing fields", () => {
+    const m = validModule();
+    m.runtimeFlowTypes = [event("AcmeWebhook", [setting("http_url"), setting("http_method")],
+        "(http_url: HTTP_URL, http_method: HTTP_METHOD): REST_ADAPTER_INPUT<ACME_MESSAGE>")];
+    assert.deepEqual(lintModule(m, ctx), []);
+    m.runtimeFlowTypes[0].signature = "(http_method: HTTP_METHOD): REST_ADAPTER_INPUT<ACME_UNKNOWN>";
+    assert.deepEqual(rules(lintModule(m, ctx)), ["EVT-02", "FUNC-01"]);
+});
+
+test("a missing payload or malformed signature never passes silently", () => {
+    for (const text of ["(a: ): R", "(a: string)", "():", "() R"]) assert.equal(parseSignature(text), undefined);
+    const m = validModule();
+    m.runtimeFlowTypes[0].signature = "()";
+    assert.deepEqual(rules(lintModule(m, ctx)), ["EVT-02", "FUNC-01"]);
+});
+
+test("invalid exceptions cannot silently suppress findings", () => {
+    const error = { rule: "EVT-01", file: "x", target: "x" };
+    for (const entry of [{ reason: true }, { reason: "why", targets: "x" }, { reason: "why", targets: [] }]) {
+        assert.deepEqual(rules(applyIgnores([error], { "EVT-01": entry }, "pkg")), ["EVT-01", "LINT-01"]);
+    }
+    const failed = { rule: "PKG-06", file: "index" };
+    assert.deepEqual(rules(applyIgnores([failed], { "PKG-06": "skip", "EVT-01": "why" }, "pkg")), ["LINT-01", "PKG-06"]);
+});
+
+test("source checks skip comments and quoted examples", () => {
+    const source = '// process.env.API_KEY\nconst example = `new RuntimeError("INVALID", "")`;';
+    assert.deepEqual(lintSources([{ path: "x", source }], ctx), []);
 });

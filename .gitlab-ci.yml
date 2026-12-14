@@ -69,7 +69,7 @@ test-lint-rules:
   image: node:24.10.0
   stage: test
   script:
-    - node --test scripts/lint/rules.test.mjs
+    - node --test scripts/lint/rules.test.mjs scripts/lint/cli.test.mjs
 
 # Generates a throwaway action with `npm run create` / `npm run add` and checks
 # it passes typecheck, tests, build and lint, so the templates can't go stale.
