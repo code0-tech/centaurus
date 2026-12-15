@@ -3,6 +3,7 @@
   "description": "Centaurus",
   "root": true,
   "pages": [
-    "index"
+    "index",
+    "action-guidelines"
   ]
 }
