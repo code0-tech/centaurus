@@ -278,7 +278,7 @@ test("add rejects ambiguous markers, duplicate identifiers and unsafe names", ()
 });
 
 // Execute the rendered bridge with in-memory replacements for the SDK and timer.
-test("bridge isolates failures and reconciles deletion during an asynchronous start", async () => {
+function bridgeFixture() {
     const vfs = createdAction();
     addEvent(vfs, "telegram", "messageCreated");
     const source = vfs.read("actions/telegram-action/src/eventBridge.ts").replace(/^import .*$/gm, "");
@@ -291,18 +291,32 @@ test("bridge isolates failures and reconciles deletion during an asynchronous st
         { error: (...args) => logs.push(args) }, (fn) => { tick = fn; }
     );
     const handlers = {};
-    const calls = [];
     const action = {
         on: (key, fn) => { handlers[key] = fn; },
-        flows: ["bad", "good", "good", "good"].map((token, flowId) => ({
+        flows: [],
+    };
+    const setFlows = (...tokens) => {
+        action.flows = tokens.map((token, flowId) => ({
             type: "TelegramMessageCreated", flowId,
             settings: [{ flowSettingId: "apiToken", value: { kind: { oneofKind: "stringValue", stringValue: token } } }],
-        })),
-        fire(id) {
-            calls.push(id);
-            if (id === 1) throw new Error("private");
-            if (id === 2) return Promise.reject("private");
-        },
+        }));
+    };
+    const sync = async (event) => {
+        handlers[event]();
+        tick();
+        await new Promise(setImmediate);
+    };
+    return { action, bridge, logs, setFlows, sync };
+}
+
+test("bridge isolates failures and reconciles deletion during an asynchronous start", async () => {
+    const { action, bridge, logs, setFlows, sync } = bridgeFixture();
+    const calls = [];
+    setFlows("bad", "good", "good", "good");
+    action.fire = (id) => {
+        calls.push(id);
+        if (id === 1) throw new Error("private");
+        if (id === 2) return Promise.reject("private");
     };
     await bridge.fireEvent(action, "TelegramMessageCreated", "good", {});
     assert.deepEqual(calls, [1, 2, 3]);
@@ -315,20 +329,74 @@ test("bridge isolates failures and reconciles deletion during an asynchronous st
         await pending.promise;
         return () => { stops++; };
     });
-    handlers.connected();
-    tick();
-    await new Promise(setImmediate);
-    handlers.updated();
-    tick();
-    await new Promise(setImmediate);
+    await sync("connected");
+    setFlows("good", "good");
+    await sync("updated");
     assert.deepEqual(starts, ["bad", "good"]);
-    action.flows = [];
-    handlers.deleted();
-    tick();
+    setFlows();
+    await sync("deleted");
     pending.resolve();
     await new Promise(setImmediate);
     assert.equal(stops, 1);
     assert.equal(logs.length, 3);
+    assert.doesNotMatch(JSON.stringify(logs), /private/);
+});
+
+test("a pending start or stop only delays updates to its own credential", async () => {
+    const { action, bridge, setFlows, sync } = bridgeFixture();
+    const starting = Promise.withResolvers();
+    const stopping = Promise.withResolvers();
+    const starts = [];
+    const stops = [];
+    bridge.startEventBridge(action, async (_, token) => {
+        starts.push(token);
+        if (token === "slow") await starting.promise;
+        return async () => {
+            stops.push(token);
+            if (token === "old") await stopping.promise;
+        };
+    });
+
+    setFlows("slow", "old");
+    await sync("connected");
+    setFlows("slow", "new");
+    await sync("updated");
+    assert.deepEqual(starts, ["slow", "old", "new"]);
+    assert.deepEqual(stops, ["old"]);
+
+    // Re-adding old must wait for its stop, while new can stop immediately.
+    setFlows("old", "old");
+    await sync("updated");
+    assert.deepEqual(stops, ["old", "new"]);
+    assert.deepEqual(starts, ["slow", "old", "new"]);
+
+    starting.resolve();
+    await new Promise(setImmediate);
+    assert.deepEqual(stops, ["old", "new", "slow"]);
+    stopping.resolve();
+    await new Promise(setImmediate);
+    assert.deepEqual(starts, ["slow", "old", "new", "old"]);
+});
+
+test("bridge retains an update received during a failed start without retrying indefinitely", async () => {
+    const { action, bridge, logs, setFlows, sync } = bridgeFixture();
+    const pending = Promise.withResolvers();
+    let attempts = 0;
+    bridge.startEventBridge(action, async () => {
+        attempts++;
+        if (attempts === 1) await pending.promise;
+        if (attempts === 2) throw new Error("private");
+        return () => {};
+    });
+    setFlows("one");
+    await sync("connected");
+    await sync("updated");
+    await sync("updated");
+    assert.equal(attempts, 1);
+    pending.reject(new Error("private"));
+    await new Promise(setImmediate);
+    assert.equal(attempts, 2);
+    assert.equal(logs.length, 2);
     assert.doesNotMatch(JSON.stringify(logs), /private/);
 });
 

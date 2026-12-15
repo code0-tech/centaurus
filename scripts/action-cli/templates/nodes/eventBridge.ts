@@ -21,15 +21,48 @@ type Stop = () => void | Promise<void>;
 
 export function startEventBridge(action: Action, listen = startListener): void {
     const listeners = new Map<string, Stop>();
+    const updating = new Set<string>();
+    let wanted = new Set<string>();
+    let revision = 0;
     let syncTimer: NodeJS.Timeout | undefined;
-    let pending = Promise.resolve();
+
+    // Serialize work per credential. A flow can disappear during startup or
+    // return during shutdown, so check the latest snapshot after each await.
+    async function reconcile(credential: string): Promise<void> {
+        if (updating.has(credential)) return;
+        while (wanted.has(credential) !== listeners.has(credential)) {
+            const startedAtRevision = revision;
+            updating.add(credential);
+            try {
+                const stop = listeners.get(credential);
+                if (stop) {
+                    await stop();
+                    listeners.delete(credential);
+                } else {
+                    listeners.set(credential, await listen(action, credential));
+                }
+            } catch {
+                console.error("__Vendor__ listener update failed.");
+                // Retry only if another sync arrived while this operation was pending.
+                if (startedAtRevision === revision) return;
+            } finally {
+                updating.delete(credential);
+            }
+        }
+    }
+
     const scheduleSync = () => {
         clearTimeout(syncTimer);
         syncTimer = setTimeout(() => {
-            // Read the latest flows after any in-flight reconciliation completes.
-            pending = pending.then(() => sync(action, listeners, listen)).catch(() => {
+            try {
+                wanted = wantedCredentials(action);
+                revision++;
+                for (const credential of new Set([...listeners.keys(), ...wanted])) {
+                    void reconcile(credential);
+                }
+            } catch {
                 console.error("__Vendor__ event bridge sync failed.");
-            });
+            }
         }, SYNC_DEBOUNCE_MS);
     };
 
@@ -38,7 +71,7 @@ export function startEventBridge(action: Action, listen = startListener): void {
     action.on(CodeZeroEvent.flowDeleted, scheduleSync);
 }
 
-async function sync(action: Action, listeners: Map<string, Stop>, listen: typeof startListener): Promise<void> {
+function wantedCredentials(action: Action): Set<string> {
     const wanted = new Set<string>();
     for (const flow of action.flows.values()) {
         if (!EVENT_IDENTIFIERS.has(flow.type)) continue;
@@ -50,19 +83,7 @@ async function sync(action: Action, listeners: Map<string, Stop>, listen: typeof
         wanted.add(credential);
     }
 
-    const credentials = new Set([...listeners.keys(), ...wanted]);
-    await Promise.all([...credentials].map(async (credential) => {
-        try {
-            const stop = listeners.get(credential);
-            if (!stop && wanted.has(credential)) listeners.set(credential, await listen(action, credential));
-            if (stop && !wanted.has(credential)) {
-                await stop();
-                listeners.delete(credential);
-            }
-        } catch {
-            console.error("__Vendor__ listener update failed.");
-        }
-    }));
+    return wanted;
 }
 
 /**
