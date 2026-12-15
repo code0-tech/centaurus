@@ -1,12 +1,8 @@
 {
-  "title": "Centaurus",
-  "description": "Monorepo for CodeZero actions",
+  "title": "Developed Actions",
+  "description": "Centaurus",
   "root": true,
   "pages": [
-    "---Introduction---",
-    "index",
-    "installation",
-    "---Actions---",
-    "...Actions"
+    "index"
   ]
 }
