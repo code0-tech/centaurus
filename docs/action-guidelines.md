@@ -3,12 +3,11 @@ title: Action Design Guidelines
 description: Rules for designing actions that behave the same way, so flows built with one action feel familiar in every other.
 ---
 
-# Action Design Guidelines
-
 This guide defines requirements and exceptions for TypeScript actions using Hercules.
-The [skills][skills] describe procedures, the [templates][templates] provide a
-starting point, and the [linter][linter] checks part of the contract. Flag
-disagreements for a decision in review. Preserve published contracts while
+The [skills](https://github.com/code0-tech/centaurus/blob/main/.skills/README.md) describe procedures,
+the [templates](https://github.com/code0-tech/centaurus/tree/main/scripts/action-cli/templates) provide a starting point,
+and the [linter](https://github.com/code0-tech/centaurus/blob/main/scripts/lint-actions.mjs) checks part of the contract.
+Flag disagreements for a decision in review. Preserve published contracts while
 resolving them. Rust actions have a separate SDK and are outside this guide.
 
 ## How actions work
@@ -23,10 +22,10 @@ Choose authentication and event delivery independently before generating code.
 
 | Model | Where to start | What to preserve |
 | --- | --- | --- |
-| Per-call accounts | Generated client and [Discord][discord-action] | Required credential on calls and account-bound listeners |
-| Project configuration | [Twilio][twilio] | Configuration identifiers and context lookup |
-| Persistent connections | [Discord bridge][bridge] | Listener ownership, reconnects and cleanup |
-| REST webhooks | [Stripe events][stripe] | Hercules Rest settings, wrapper payload and registration. Verify sender validation separately. |
+| Per-call accounts | Generated client and [Discord](https://github.com/code0-tech/centaurus/tree/main/actions/discord-action) | Required credential on calls and account-bound listeners |
+| Project configuration | [Twilio](https://github.com/code0-tech/centaurus/tree/main/actions/twilio-action) | Configuration identifiers and context lookup |
+| Persistent connections | [Discord bridge](https://github.com/code0-tech/centaurus/blob/main/actions/discord-action/src/eventBridge.ts) | Listener ownership, reconnects and cleanup |
+| REST webhooks | [Stripe events](https://github.com/code0-tech/centaurus/tree/main/actions/stripe-action/src/events) | Hercules Rest settings, wrapper payload and registration. Verify sender validation separately. |
 | Stateless calls or polling | A request client or a scheduled worker | Request isolation, bounded polling and cursor state where applicable |
 
 ## Verification
@@ -279,7 +278,8 @@ response. Add fields when someone needs them — adding is safe (COMPAT-03),
 removing is not.
 
 **DATA-04 — Plain, portable values. (MUST)**
-For new hand-written types use the following representations. Preserve generated and published wire formats and document deviations.
+For new hand-written types use the following representations.
+Preserve generated and published wire formats and document deviations.
 
 | Value | Representation |
 |---|---|
@@ -447,8 +447,8 @@ Tests and fixtures use made-up ids, tokens and names.
 **PKG-01 — Standard layout. (MUST)**
 `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`,
 `Dockerfile`, `manifest.json`, `README.md`, `.gitignore`, `src/`, `test/`, as
-created by [`create-action`][create-action]. Build output,
-`node_modules`, `module.json` and `.env` are not committed.
+created by [`create-action`](https://github.com/code0-tech/centaurus/blob/main/.skills/create-action/SKILL.md).
+Build output, `node_modules`, `module.json` and `.env` are not committed.
 
 **PKG-02 — Shared versions. (MUST)**
 `@code0-tech/hercules` and `zod` match `discord-action`; the npm version is
@@ -473,16 +473,4 @@ environment variables beyond the runtime connection settings.
 `typecheck`, `test`, `build` and `hercules export` pass, and the export
 counts match the registrations. Every function and event is in the metadata
 tests, every data type has a mapper test, every error mapping and helper is
-tested. See [`test-action`][test-action].
-
-[skills]: https://github.com/code0-tech/centaurus/blob/main/.skills/README.md
-[review-action]: https://github.com/code0-tech/centaurus/blob/main/.skills/review-action/SKILL.md
-[create-action]: https://github.com/code0-tech/centaurus/blob/main/.skills/create-action/SKILL.md
-[test-action]: https://github.com/code0-tech/centaurus/blob/main/.skills/test-action/SKILL.md
-[discord-action]: https://github.com/code0-tech/centaurus/tree/main/actions/discord-action
-
-[templates]: https://github.com/code0-tech/centaurus/tree/main/scripts/action-cli/templates
-[linter]: https://github.com/code0-tech/centaurus/blob/main/scripts/lint-actions.mjs
-[twilio]: https://github.com/code0-tech/centaurus/tree/main/actions/twilio-action
-[bridge]: https://github.com/code0-tech/centaurus/blob/main/actions/discord-action/src/eventBridge.ts
-[stripe]: https://github.com/code0-tech/centaurus/tree/main/actions/stripe-action/src/events
+tested. See [`test-action`](https://github.com/code0-tech/centaurus/blob/main/.skills/test-action/SKILL.md).
