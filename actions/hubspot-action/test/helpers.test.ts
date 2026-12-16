@@ -81,14 +81,14 @@ describe("verifyWebhookSignature", () => {
     it("accepts a valid v1 signature and rejects a tampered body", () => {
         const signature = createHash("sha256").update(secret + body).digest("hex");
         const headers = { "X-HubSpot-Signature": signature, "X-HubSpot-Signature-Version": "v1" };
-        expect(verifyWebhookSignature(secret, headers, payload, "POST", undefined)).toBe(true);
-        expect(verifyWebhookSignature(secret, headers, [{ ...payload[0], objectId: 999 }], "POST", undefined)).toBe(false);
+        expect(verifyWebhookSignature(secret, headers, body, "POST", undefined)).toBe(true);
+        expect(verifyWebhookSignature(secret, headers, JSON.stringify([{ ...payload[0], objectId: 999 }]), "POST", undefined)).toBe(false);
     });
 
     it("accepts a valid v2 signature", () => {
         const signature = createHash("sha256").update(secret + "POST" + url + body).digest("hex");
         const headers = { "x-hubspot-signature": signature, "x-hubspot-signature-version": "v2" };
-        expect(verifyWebhookSignature(secret, headers, payload, "POST", url)).toBe(true);
+        expect(verifyWebhookSignature(secret, headers, body, "POST", url)).toBe(true);
     });
 
     it("accepts a fresh v3 signature and rejects a stale one", () => {
@@ -96,12 +96,12 @@ describe("verifyWebhookSignature", () => {
         const timestamp = String(now - 1000);
         const signature = createHmac("sha256", secret).update("POST" + url + body + timestamp).digest("base64");
         const headers = { "x-hubspot-signature-v3": signature, "x-hubspot-request-timestamp": timestamp };
-        expect(verifyWebhookSignature(secret, headers, payload, "POST", url, now)).toBe(true);
-        expect(verifyWebhookSignature(secret, headers, payload, "POST", url, now + 10 * 60 * 1000)).toBe(false);
-        expect(verifyWebhookSignature("wrong", headers, payload, "POST", url, now)).toBe(false);
+        expect(verifyWebhookSignature(secret, headers, body, "POST", url, now)).toBe(true);
+        expect(verifyWebhookSignature(secret, headers, body, "POST", url, now + 10 * 60 * 1000)).toBe(false);
+        expect(verifyWebhookSignature("wrong", headers, body, "POST", url, now)).toBe(false);
     });
 
     it("returns false without a signature header", () => {
-        expect(verifyWebhookSignature(secret, {}, payload, "POST", url)).toBe(false);
+        expect(verifyWebhookSignature(secret, {}, body, "POST", url)).toBe(false);
     });
 });

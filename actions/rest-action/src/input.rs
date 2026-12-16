@@ -14,9 +14,13 @@ pub fn build_flow_input(
     query: Option<&str>,
     headers: &HeaderMap<HeaderValue>,
     payload: Option<Value>,
+    raw_body: Option<&str>,
 ) -> Value {
     let mut fields = HashMap::with_capacity(4);
 
+    if let Some(body) = raw_body {
+        fields.insert("raw_body".into(), body.to_owned().to_value());
+    }
     if let Some(payload) = payload {
         fields.insert(String::from("payload"), payload);
     }
@@ -117,6 +121,7 @@ mod tests {
             path_params,
             Some("search=hello+world"),
             &HeaderMap::new(),
+            None,
             None,
         );
 

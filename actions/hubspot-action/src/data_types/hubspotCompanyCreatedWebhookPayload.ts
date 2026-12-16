@@ -8,14 +8,13 @@ import { HubSpotWebhookEventSchema } from "./hubspotWebhookEvent.js";
  */
 export const HubSpotCompanyCreatedWebhookPayloadSchema = z.array(
     HubSpotWebhookEventSchema.extend({
-        subscriptionType: z.string().describe("The subscription type (`company.creation`)."),
+        subscriptionType: z.literal("company.creation").describe("The subscription type (`company.creation`)."),
         objectId: z.number().describe("The id of the created company."),
-        
     })
-);
+).min(1).max(100);
 export type HubSpotCompanyCreatedWebhookPayload = z.infer<typeof HubSpotCompanyCreatedWebhookPayloadSchema>;
 
-@Identifier("HubSpotCompanyCreatedWebhookPayload")
+@Identifier("HUBSPOT_COMPANY_CREATED_WEBHOOK_PAYLOAD")
 @Name({ code: "en-US", content: "HubSpot company created webhook payload" })
 @Schema(HubSpotCompanyCreatedWebhookPayloadSchema)
 export class HubSpotCompanyCreatedWebhookPayloadDataType {}

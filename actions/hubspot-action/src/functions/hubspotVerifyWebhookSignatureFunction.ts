@@ -4,7 +4,10 @@ import {
 } from "@code0-tech/hercules";
 import { verifyWebhookSignature } from "../helpers.js";
 
+import { isDeepStrictEqual } from "node:util";
+
 interface RestAdapterInput {
+    raw_body?: string;
     payload?: unknown;
     headers?: Record<string, unknown>;
 }
@@ -14,7 +17,7 @@ interface RestAdapterInput {
 @Signature("<T>(ClientSecret: string, Input: REST_ADAPTER_INPUT<T>, RequestUrl?: string): BOOLEAN")
 @Name({ code: "en-US", content: "Verify webhook signature" })
 @DisplayMessage({ code: "en-US", content: "Verify HubSpot webhook signature" })
-@Documentation({ code: "en-US", content: "Checks the X-HubSpot-Signature(-v3) header of an incoming HubSpot webhook against the client secret of the HubSpot app. Pass the trigger input unchanged. v3 and v2 signatures also cover the request URL, so RequestUrl must be the exact public URL HubSpot called. v3 requests older than 5 minutes are rejected. The body is re-serialised from the parsed payload, which matches the compact JSON HubSpot sends." })
+@Documentation({ code: "en-US", content: "Checks the X-HubSpot-Signature(-v3) header of an incoming HubSpot webhook against the client secret of the HubSpot app. Pass the trigger input unchanged. v3 and v2 signatures also cover the request URL, so RequestUrl must be the exact public URL HubSpot called. v3 requests older than 5 minutes are rejected. The REST action supplies the original signed bytes in raw_body." })
 @Description({ code: "en-US", content: "Returns true if a HubSpot webhook request carries a valid signature." })
 @Parameter({ runtimeName: "ClientSecret", name: [{ code: "en-US", content: "Client secret" }], description: [{ code: "en-US", content: "The client secret of the HubSpot app that sends the webhooks." }] })
 @Parameter({ runtimeName: "Input", name: [{ code: "en-US", content: "Webhook input" }], description: [{ code: "en-US", content: "The input of the HubSpot webhook trigger (payload and headers)." }] })
@@ -25,7 +28,14 @@ export class HubSpotVerifyWebhookSignatureFunction {
         if (!clientSecret) {
             throw new RuntimeError("MISSING_HUBSPOT_CLIENT_SECRET", "No HubSpot client secret was given.");
         }
-        // HubSpot always delivers webhooks with POST.
-        return verifyWebhookSignature(clientSecret, Input?.headers, Input?.payload, "POST", RequestUrl);
+        const raw = Input?.raw_body;
+        if (typeof raw !== "string") return false;
+        try {
+            // A flow may have modified its copy of the parsed payload.
+            if (!isDeepStrictEqual(JSON.parse(raw), Input.payload)) return false;
+        } catch {
+            return false;
+        }
+        return verifyWebhookSignature(clientSecret, Input.headers, raw, "POST", RequestUrl);
     }
 }

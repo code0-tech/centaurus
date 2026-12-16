@@ -119,18 +119,21 @@ async fn handle(
 
     log::debug!("{method} {path}: matched flow {}", flow.flow_id);
 
-    if let Err(err) = auth::validate_flow_auth(&flow, &headers) {
-        log::warn!(
-            "{method} {path}: flow {} rejected: {}",
-            flow.flow_id,
-            err.message()
-        );
-        let mut response = response::error_to_http_response(err.status_code(), err.message());
-        response
-            .headers_mut()
-            .insert(auth::authenticate_header_name(), err.challenge());
-        return Ok(response);
-    }
+    let body_auth = match auth::validate_flow_auth(&flow, &headers) {
+        Ok(auth) => auth,
+        Err(err) => {
+            log::warn!(
+                "{method} {path}: flow {} rejected: {}",
+                flow.flow_id,
+                err.message()
+            );
+            let mut response = response::error_to_http_response(err.status_code(), err.message());
+            response
+                .headers_mut()
+                .insert(auth::authenticate_header_name(), err.challenge());
+            return Ok(response);
+        }
+    };
 
     let path_params = route.path_params(&captures);
     drop(captures);
@@ -191,6 +194,19 @@ async fn handle(
         }
     };
 
+    let raw_body = if let Some(auth) = body_auth {
+        if !auth.verify(&method, &parts.uri, &headers, &body_bytes) {
+            return Ok(response::error_to_http_response(
+                StatusCode::UNAUTHORIZED,
+                "Invalid webhook signature",
+            ));
+        }
+        // Keep the exact, authenticated JSON for downstream signature checks.
+        std::str::from_utf8(&body_bytes).ok()
+    } else {
+        None
+    };
+
     let request_body_value = match content_type::parse_body_from_headers(&headers, &body_bytes) {
         Ok(value) => value,
         Err(err) => {
@@ -235,8 +251,13 @@ async fn handle(
         }
     }
 
-    let flow_input =
-        input::build_flow_input(path_params, query.as_deref(), &headers, request_body_value);
+    let flow_input = input::build_flow_input(
+        path_params,
+        query.as_deref(),
+        &headers,
+        request_body_value,
+        raw_body,
+    );
     let payload = tucana::shared::helper::value::to_json_value(flow_input);
 
     Ok(execute_and_await_response(ExecutionRequest {

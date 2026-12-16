@@ -8,15 +8,15 @@ import { HubSpotWebhookEventSchema } from "./hubspotWebhookEvent.js";
  */
 export const HubSpotDealStageChangedWebhookPayloadSchema = z.array(
     HubSpotWebhookEventSchema.extend({
-        subscriptionType: z.string().describe("The subscription type (`deal.propertyChange`)."),
+        subscriptionType: z.literal("deal.propertyChange").describe("The subscription type (`deal.propertyChange`)."),
         objectId: z.number().describe("The id of the changed deal."),
-        propertyName: z.string().describe("The name of the changed property."),
+        propertyName: z.literal("dealstage").describe("The name of the changed property."),
         propertyValue: z.string().describe("The new value of the property."),
     })
-);
+).min(1).max(100);
 export type HubSpotDealStageChangedWebhookPayload = z.infer<typeof HubSpotDealStageChangedWebhookPayloadSchema>;
 
-@Identifier("HubSpotDealStageChangedWebhookPayload")
+@Identifier("HUBSPOT_DEAL_STAGE_CHANGED_WEBHOOK_PAYLOAD")
 @Name({ code: "en-US", content: "HubSpot deal stage changed webhook payload" })
 @Schema(HubSpotDealStageChangedWebhookPayloadSchema)
 export class HubSpotDealStageChangedWebhookPayloadDataType {}

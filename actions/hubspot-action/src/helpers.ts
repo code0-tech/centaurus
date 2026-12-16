@@ -375,9 +375,8 @@ function decodeV3Uri(uri: string): string {
  * client secret. Supports v3 (`X-HubSpot-Signature-v3`, preferred) as well as
  * v1/v2 (`X-HubSpot-Signature` + `X-HubSpot-Signature-Version`).
  *
- * The webhook trigger hands the flow the parsed body, not the raw bytes, so a
- * non-string payload is re-serialised with `JSON.stringify`. That matches
- * HubSpot's compact JSON; a body formatted differently fails verification.
+ * Pass the original request body preserved by the REST adapter. The parsed
+ * payload may have different key order, whitespace or escape sequences.
  * v2 and v3 also sign the request URL, so `requestUrl` must be the exact public
  * URL HubSpot called (including the query string).
  * See https://developers.hubspot.com/docs/api/webhooks/validating-requests
@@ -385,16 +384,16 @@ function decodeV3Uri(uri: string): string {
 export function verifyWebhookSignature(
     clientSecret: string,
     headers: Record<string, unknown> | null | undefined,
-    payload: unknown,
+    body: string,
     method: string | undefined,
     requestUrl: string | undefined,
     now: number = Date.now()
 ): boolean {
-    const body = typeof payload === "string" ? payload : JSON.stringify(payload ?? "");
     const httpMethod = (method || "POST").toUpperCase();
 
     const v3 = headerValue(headers, "x-hubspot-signature-v3");
-    if (v3) {
+    if (v3 !== undefined) {
+        if (!v3) return false;
         const timestamp = headerValue(headers, "x-hubspot-request-timestamp");
         if (!timestamp || !requestUrl) {
             throw new RuntimeError(

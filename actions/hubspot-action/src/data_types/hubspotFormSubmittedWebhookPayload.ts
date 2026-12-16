@@ -27,7 +27,7 @@ export const HubSpotFormSubmittedWebhookPayloadSchema = z.object({
 });
 export type HubSpotFormSubmittedWebhookPayload = z.infer<typeof HubSpotFormSubmittedWebhookPayloadSchema>;
 
-@Identifier("HubSpotFormSubmittedWebhookPayload")
+@Identifier("HUBSPOT_FORM_SUBMITTED_WEBHOOK_PAYLOAD")
 @Name({ code: "en-US", content: "HubSpot form submitted webhook payload" })
 @Schema(HubSpotFormSubmittedWebhookPayloadSchema)
 export class HubSpotFormSubmittedWebhookPayloadDataType {}
