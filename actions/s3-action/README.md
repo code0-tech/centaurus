@@ -36,17 +36,21 @@ HTTP upload, and vice versa. Pick the set that matches the data you have.
 
 ## Configuration
 
+Set `HERCULES_AQUILA_URL` (default `localhost:50051`), `HERCULES_AUTH_TOKEN`
+and `HERCULES_ACTION_ID` (default `s3-action`) to connect to Aquila. These
+take precedence over the legacy `AQUILA_URL`, `AUTH_TOKEN` and `ACTION_ID` names.
+
+Provide both S3 credentials or leave both empty to use the AWS SDK's default
+credential provider chain (environment variables, shared credentials or an IAM
+role). A partial pair fails before the action sends a request or signs a URL.
+
 | Config | Required | Description |
 |--------|----------|-------------|
-| `access_key_id` | no | Access key ID. Leave empty to fall back to the AWS SDK's default credential provider chain (env vars, shared config file, or an IAM role). |
-| `secret_access_key` | no | Secret access key. Leave empty for the same default credential provider chain fallback. |
+| `access_key_id` | no | Access key ID for static credentials. |
+| `secret_access_key` | no | Matching secret access key. |
 | `region` | no | Region to connect to. Defaults to `us-east-1`. |
 | `endpoint` | no | Custom endpoint URL for S3-compatible providers. Empty uses AWS S3. |
 | `bucket` | no | Default bucket used when a function call does not specify one. |
-
-Leaving both `access_key_id` and `secret_access_key` empty is the expected
-setup when this action runs inside AWS (EC2/ECS/EKS) with an IAM role, rather
-than a static key pair.
 
 When `endpoint` is set, requests use path-style addressing (required by most
 S3-compatible providers); AWS S3 keeps using virtual-hosted-style requests.

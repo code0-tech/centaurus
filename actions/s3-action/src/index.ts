@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { Action, CodeZeroEvent } from "@code0-tech/hercules";
+import { Action, CodeZeroEvent, isExportMode } from "@code0-tech/hercules";
 
 import { S3ObjectDataType } from "./data_types/s3Object.js";
 import { S3ObjectContentDataType } from "./data_types/s3ObjectContent.js";
@@ -23,9 +23,9 @@ import { ListFilesFunction } from "./functions/files/listFilesFunction.js";
 import { CreateFilePresignedUrlFunction } from "./functions/files/createPresignedUrlFunction.js";
 
 const action = new Action(
-    process.env.ACTION_ID ?? "s3-action",
-    process.env.VERSION ?? "1.0.0",
-    process.env.AQUILA_URL ?? "127.0.0.1:8081",
+    process.env.HERCULES_ACTION_ID ?? process.env.ACTION_ID ?? "s3-action",
+    process.env.HERCULES_SDK_VERSION ?? process.env.VERSION ?? "1.0.0",
+    process.env.HERCULES_AQUILA_URL ?? process.env.AQUILA_URL ?? "localhost:50051",
     "CodeZero",
     "tabler:bucket",
     "S3 / object storage integration against AWS S3 or any S3-compatible provider. Offers a parallel object set (raw data at an explicit key) and file set (hercules FILE values keyed by file name): upload, download, list, delete, and presigned URLs.",
@@ -40,7 +40,7 @@ const action = new Action(
                 {
                     code: "en-US",
                     content:
-                        "The access key ID used to authenticate with the S3 API. Leave empty to fall back to the AWS SDK's default credential provider chain (environment variables, shared config file, or an IAM role).",
+                        "The access key ID used to authenticate with the S3 API. Leave both credentials empty to fall back to the AWS SDK's default credential provider chain (environment variables, shared config file, or an IAM role).",
                 },
             ],
             linkedDataTypes: ["TEXT"],
@@ -54,7 +54,7 @@ const action = new Action(
                 {
                     code: "en-US",
                     content:
-                        "The secret access key used to authenticate with the S3 API. Leave empty to fall back to the AWS SDK's default credential provider chain.",
+                        "The secret access key used to authenticate with the S3 API. Leave both credentials empty to fall back to the AWS SDK's default credential provider chain.",
                 },
             ],
             linkedDataTypes: ["TEXT"],
@@ -123,22 +123,26 @@ action.on(CodeZeroEvent.connected, () => {
 });
 
 action.on(CodeZeroEvent.error, (error: Error) => {
-    console.error("Stream error:", error.message);
-    console.log("Attempting to reconnect in 5s...");
-    setTimeout(() => {
-        action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-            action.emit(CodeZeroEvent.error, err);
-        });
-    }, 5000);
+    // Hercules also emits errors for individual executions on a healthy stream.
+    console.error("Hercules error:", error.message);
 });
 
-action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-    action.emit(CodeZeroEvent.error, err);
-});
+async function connectToAquila() {
+    const token = process.env.HERCULES_AUTH_TOKEN ?? process.env.AUTH_TOKEN ?? "";
+    while (true) {
+        try {
+            // connect() resolves on clean EOF and rejects on transport failure.
+            await action.connect(token);
+        } catch (error) {
+            console.error("Aquila connection failed:", error instanceof Error ? error.message : String(error));
+        }
+        console.log("Reconnecting to Aquila in 5s...");
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+}
 
-action.on(CodeZeroEvent.moduleUpdated, (message: any) => {
-    console.dir(message, { depth: null });
-    console.dir(action.configs.values(), { depth: null });
-});
+if (!isExportMode()) {
+    void connectToAquila();
+}
 
 export { action };
