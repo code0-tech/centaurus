@@ -1,5 +1,7 @@
 # SFTP action
 
+See the [SFTP flow guide](../../docs/sftp.mdx) for node inputs, outputs and a file copy example.
+
 Set `HERCULES_AQUILA_URL` and `HERCULES_AUTH_TOKEN` for the action process.
 Run `cargo run --locked` from this directory. Use `cargo run --locked -- export`
 to inspect the function definitions offline.
