@@ -19,7 +19,7 @@
   "dependencies": {
     "@code0-tech/hercules": "^1.9.0",
     "@code0-tech/tucana": "^0.0.86",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@grpc/grpc-js": "^1.14.7",
@@ -37,5 +37,8 @@
         "targets": ["AirtableRecordCreated", "AirtableRecordUpdated"]
       }
     }
+  },
+  "overrides": {
+    "minimatch": "^11.0.13"
   }
 }

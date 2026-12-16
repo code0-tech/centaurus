@@ -7,7 +7,7 @@ export const AirtableFieldSchema = z.object({
     name: z.string(),
     type: z.string(),
     description: z.string().nullish(),
-    options: z.record(z.string(), z.any()).nullish(),
+    options: z.object({}).catchall(z.any()).nullish(),
 });
 export type AirtableFieldType = z.infer<typeof AirtableFieldSchema>;
 

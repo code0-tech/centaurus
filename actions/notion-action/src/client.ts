@@ -1,11 +1,12 @@
 import { RuntimeError } from "@code0-tech/hercules";
-import { APIResponseError, Client, isNotionClientError, UnknownHTTPResponseError } from "@notionhq/client";
+import notion, { type Client } from "@notionhq/client";
 import { z } from "zod";
 import { NotionPageSchema } from "./data_types/notionPage.js";
 import { schemas } from "./generated/notion-schemas.js";
 import { NotionSearchResultSchema } from "./data_types/notionSearchResult.js";
 import { notionDateFields } from "./generated/notion-schema-order.js";
 
+const { APIResponseError, isNotionClientError, UnknownHTTPResponseError } = notion;
 const DATE_FIELDS = new Set<string>(notionDateFields);
 
 /** An ISO 8601 timestamp as a hercules DATE: Unix microseconds (UTC). */
@@ -74,7 +75,7 @@ export class NotionClient {
 
     constructor(integrationToken: string) {
         const { token, version } = notionCredentials(integrationToken);
-        this.sdk = new Client({
+        this.sdk = new notion.Client({
             auth: token,
             notionVersion: version,
             timeoutMs: 30_000,

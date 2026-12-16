@@ -334,8 +334,9 @@ function packageJson(vendor, reference = {}) {
         },
         dependencies: {
             "@code0-tech/hercules": dep("@code0-tech/hercules") ?? "^1.9.0",
-            zod: dep("zod") ?? "4.4.3",
+            zod: dep("zod") ?? "4.6.7",
         },
+        overrides: { minimatch: reference.overrides?.minimatch ?? "^11.0.13" },
         devDependencies: reference.devDependencies ?? {
             "@types/node": "^22.0.0",
             tsx: "^4.0.0",
