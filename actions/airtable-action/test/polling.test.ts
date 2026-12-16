@@ -194,6 +194,25 @@ describe("AirtablePollingManager", () => {
         expect(action.fire).toHaveBeenCalledTimes(4);
     });
 
+    it("keeps the subscription boundary for edits first seen in the next poll's overlap", async () => {
+        const action = fakeAction([flow(1, "AirtableRecordUpdated", table)]);
+        const before = record("edited-at-10s", -60_000);
+        const after = record("edited-at-70s", -60_000);
+        const listRecords = vi.fn<ListRecordsFn>()
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([before, after])
+            .mockResolvedValueOnce([after]);
+        manager = new AirtablePollingManager(action, { intervalMs: INTERVAL, listRecords });
+        manager.start();
+        await vi.advanceTimersByTimeAsync(30_000);
+        action.flows.set(2n, flow(2, "AirtableRecordUpdated", table));
+        action.emit(CodeZeroEvent.flowUpdated);
+        await vi.advanceTimersByTimeAsync(90_000);
+
+        expect(action.fire.mock.calls).toEqual([[1n, before], [1n, after], [2n, after]]);
+        expect(listRecords).toHaveBeenLastCalledWith(expect.anything(), expect.stringContaining("12:00:30"));
+    });
+
     it("only suppresses writes from the flow that created the record", async () => {
         const action = fakeAction([flow(1, "AirtableRecordCreated", table), flow(2, "AirtableRecordCreated", table)]);
         const { tables } = startManager(action);

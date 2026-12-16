@@ -129,6 +129,27 @@ describe("created records", () => {
 });
 
 describe("updated records", () => {
+    it("retries the same edits when a subscription lookup fails", async () => {
+        const row = record("row", -60_000, { Status: "Started" });
+        let now = START;
+        let fail = true;
+        const watcher = new TableWatcher(updated, async (_, formula) => {
+            if (formula.includes("12:00:30") && fail) {
+                fail = false;
+                throw new Error("lookup failed");
+            }
+            return [row];
+        }, () => now);
+        const start = START + 30_000;
+        now += 120_000;
+        await expect(watcher.pollForFlows([start])).rejects.toThrow("lookup failed");
+        now += 60_000;
+        const retry = await watcher.pollForFlows([start]);
+        expect(retry.records).toEqual([row]);
+        expect(retry.eligibleSince.get(start)).toEqual(new Set([row.id]));
+        expect(await watcher.poll()).toEqual([]);
+    });
+
     it("reports a changed record, but not the same state twice", async () => {
         const h = harness(updated);
 

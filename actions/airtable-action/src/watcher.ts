@@ -87,20 +87,29 @@ export class TableWatcher {
 
     async pollForFlows(startTimes: number[]) {
         const pollAt = this.now();
-        const since = Math.max(this.startedAt, (this.lastPollAt ?? this.startedAt) - OVERLAP_MS);
-
-        const records = await this.list(this.target, watchFormula(this.target, since));
-        // The overlap is a read window, not the boundary between two polls.
-        // A blank row may only appear once a watched cell is filled.
         const previousPoll = this.lastPollAt ?? this.startedAt;
-        // Airtable returns createdTime but no modification timestamp. For flows
-        // that just joined, ask which rows changed since then. Share the query
-        // for identical bounds and finish these reads before advancing the cursor.
+        const since = Math.max(this.startedAt, previousPoll - OVERLAP_MS);
+        const records = await this.list(this.target, watchFormula(this.target, since));
+        const observations = new Map<string, SeenRecord>();
+        const report = records.filter((record) => {
+            const previous = observations.get(record.id) ?? this.seen.get(record.id);
+            const signature = this.signature(record);
+            observations.set(record.id, { signature, seenAt: pollAt });
+            if (this.target.kind === "created") {
+                return !previous && Date.parse(record.createdTime) >= this.startedAt;
+            }
+            // Seed new rows, including blank ones, so their first edit is reported.
+            if (previous) return previous.signature !== signature;
+            return Date.parse(record.createdTime) < previousPoll;
+        });
+
+        // Airtable omits modification timestamps. A delayed edit can first appear
+        // on any poll whose overlap reaches back before a subscription started.
         const eligibleSince = new Map<number, Set<string>>();
-        if (this.target.kind === "updated" && records.length) {
+        if (this.target.kind === "updated" && report.length) {
             const byFormula = new Map<string, Set<string>>();
             for (const start of startTimes) {
-                if (start <= previousPoll || formulaDate(start) === formulaDate(previousPoll)) continue;
+                if (start <= since || formulaDate(start) === formulaDate(since)) continue;
                 const formula = watchFormula(this.target, start);
                 let ids = byFormula.get(formula);
                 if (!ids) {
@@ -110,28 +119,14 @@ export class TableWatcher {
                 eligibleSince.set(start, ids);
             }
         }
-        const report = records.filter((record) => this.isNew(record, previousPoll, pollAt));
+        // A failed subscription query must leave both the cursor and the rows
+        // untouched so the next poll can retry the same changes.
+        for (const [id, entry] of observations) this.seen.set(id, entry);
         this.lastPollAt = pollAt;
         this.forgetOlderThan(since);
 
         report.sort((a, b) => Date.parse(a.createdTime) - Date.parse(b.createdTime));
         return { records: report, eligibleSince };
-    }
-
-    private isNew(record: AirtableRecordType, previousPoll: number, pollAt: number): boolean {
-        const previous = this.seen.get(record.id);
-        const signature = this.signature(record);
-        this.seen.set(record.id, { signature, seenAt: pollAt });
-
-        if (this.target.kind === "created") {
-            return !previous && Date.parse(record.createdTime) >= this.startedAt;
-        }
-
-        if (previous) return previous.signature !== signature;
-
-        // A record created inside the window is a creation, not an update - it
-        // is remembered so that the next change to it is reported.
-        return Date.parse(record.createdTime) < previousPoll;
     }
 
     /**
