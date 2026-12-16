@@ -42,7 +42,7 @@ const action = new Action(
     process.env.HERCULES_AQUILA_URL ?? process.env.AQUILA_URL ?? "localhost:50051",
     "code0-tech",
     "tabler:brand-slack",
-    "Slack integration: post and update messages, react to Slack events, and drive channel, user and file operations via the Slack Web API.",
+    "Send messages and files, manage channels and start flows from Slack events and slash commands.",
     [{ code: "en-US", content: "Slack" }],
     []
 )
@@ -89,13 +89,13 @@ if (!isExportMode()) {
 
     // A stream can also emit errors for individual requests. Only reconnect when
     // connect() actually returns (clean EOF) or rejects (transport failure).
-    action.on(CodeZeroEvent.error, (error: Error) => console.error("Aquila error:", error.message))
+    action.on(CodeZeroEvent.error, () => console.error("Aquila reported an action error."))
     async function runAquila() {
         while (!stopping) {
             try {
                 await action.connect(authToken)
-            } catch (error) {
-                console.error("Aquila stream failed:", error instanceof Error ? error.message : error)
+            } catch {
+                console.error("Aquila stream failed.")
             }
             // Aquila replays the current flows on login, without tombstones for
             // flows that disappeared while the stream was down.

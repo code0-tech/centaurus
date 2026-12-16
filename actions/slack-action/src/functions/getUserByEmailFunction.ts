@@ -10,7 +10,7 @@ import {
     RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
-import { getSlackClient, toRuntimeError, withoutUndefined } from "../helpers.js";
+import { getSlackClient, handleSlackError } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { SlackUser, SlackUserSchema } from "../data_types/slackUser.js";
 
@@ -39,9 +39,9 @@ export class GetUserByEmailFunction {
             if (!result.user) {
                 throw new RuntimeError("SLACK_GET_USER_BY_EMAIL_FAILED", `Slack did not return a user for ${email}.`);
             }
-            return withoutUndefined(SlackUserSchema.parse(result.user));
+            return SlackUserSchema.parse(result.user);
         } catch (error) {
-            throw toRuntimeError("SLACK_GET_USER_BY_EMAIL_FAILED", error);
+            throw handleSlackError("SLACK_GET_USER_BY_EMAIL_FAILED", error);
         }
     }
 }

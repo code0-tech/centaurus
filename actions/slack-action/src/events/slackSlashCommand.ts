@@ -23,7 +23,7 @@ import {
         "Slash commands are registered in the Slack app itself, not in the flow: open the app on https://api.slack.com/apps, go to *Slash Commands* → *Create New Command* and enter the command (e.g. `/deploy`) with a short description. With Socket Mode enabled no Request URL is needed. Reinstall the app to the workspace afterwards.\nEvery command of the app triggers this event; set the *Command* setting to react to one command only.",
 })
 @DisplayMessage({ code: "en-US", content: "Slack slash command" })
-@Signature("(appToken: SLACK_APP_TOKEN, command?: TEXT, channelId?: TEXT): SlackSlashCommandPayload")
+@Signature("(appToken: SLACK_APP_TOKEN, command?: TEXT, channelId?: TEXT): SLACK_SLASH_COMMAND_PAYLOAD")
 @EventSetting({
     identifier: "appToken",
     name: [{ code: "en-US", content: "Slack app token" }],

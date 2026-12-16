@@ -8,7 +8,7 @@ import { Description, DisplayIcon, DisplayMessage, EventSetting, Identifier, Nam
 @Name({ code: "en-US", content: "Slack message posted" })
 @Description({ code: "en-US", content: "Triggered when someone posts a message in a channel the Slack app is a member of (message). Edits, deletions, join notices and messages sent by bots, including this app, are skipped." })
 @DisplayMessage({ code: "en-US", content: "Slack message posted" })
-@Signature("(appToken: SLACK_APP_TOKEN, channelId?: TEXT): SlackMessagePostedEventPayload")
+@Signature("(appToken: SLACK_APP_TOKEN, channelId?: TEXT): SLACK_MESSAGE_POSTED_EVENT_PAYLOAD")
 @EventSetting({
     identifier: "appToken",
     name: [{ code: "en-US", content: "Slack app token" }],

@@ -1,7 +1,19 @@
 import { RuntimeError } from "@code0-tech/hercules";
-import { ErrorCode, WebClient, type CodedError } from "@slack/web-api";
+import { ErrorCode, LogLevel, type Logger, WebClient, type CodedError } from "@slack/web-api";
 import { SlackBotToken } from "./data_types/slackTokens.js";
 import { SlackEmbed } from "./data_types/slackEmbed.js";
+
+// The SDK logs raw errors and can include private request data. Callers handle
+// failures using safe messages and flow IDs instead.
+export const slackLogger: Logger = {
+    getLevel: () => LogLevel.ERROR,
+    setLevel() {},
+    setName() {},
+    debug() {},
+    info() {},
+    warn() {},
+    error() {},
+};
 
 /**
  * Builds a Slack Web API client for the given bot token.
@@ -19,26 +31,7 @@ export function getSlackClient(token: SlackBotToken | null | undefined): WebClie
         );
     }
 
-    return new WebClient(botToken);
-}
-
-/**
- * Removes `undefined` values (recursively) from a function result. Hercules
- * serializes results into protobuf values and rejects `undefined`, while
- * optional fields of our objects and zod's output keep such keys around.
- */
-export function withoutUndefined<T>(value: T): T {
-    if (Array.isArray(value)) {
-        return value.map((entry) => withoutUndefined(entry)) as T;
-    }
-    if (value !== null && typeof value === "object") {
-        return Object.fromEntries(
-            Object.entries(value)
-                .filter(([, entry]) => entry !== undefined)
-                .map(([key, entry]) => [key, withoutUndefined(entry)])
-        ) as T;
-    }
-    return value;
+    return new WebClient(botToken, { logger: slackLogger });
 }
 
 /**
@@ -95,34 +88,34 @@ export function toMessageTs(value: string | null | undefined, code: string): str
     return ts;
 }
 
-/**
- * Maps an error thrown by the Slack SDK (or anything else) into a Hercules
- * RuntimeError with a stable code and a human readable message. Slack reports
- * API-level failures as a platform error carrying a machine readable
- * `data.error` such as `channel_not_found` or `not_in_channel`.
- */
-export function toRuntimeError(code: string, error: unknown): RuntimeError {
-    if (error instanceof RuntimeError) {
-        return error;
+/** Only relay trusted messages. The SDK can include request bodies or URLs in errors. */
+export function handleSlackError(code: string, error: unknown): RuntimeError {
+    if (error instanceof RuntimeError) return error;
+    const failure = error as Partial<CodedError> & { data?: { error?: string }; retryAfter?: number };
+    if (failure?.code === ErrorCode.PlatformError) {
+        switch (failure.data?.error) {
+            case "invalid_auth":
+            case "token_revoked":
+            case "token_expired":
+                return new RuntimeError("SLACK_INVALID_AUTH", "Replace the Slack bot token and try again.");
+            case "missing_scope":
+                return new RuntimeError("SLACK_MISSING_SCOPE", "Grant the bot the required scope and reinstall the Slack app.");
+            case "channel_not_found":
+                return new RuntimeError("SLACK_CHANNEL_NOT_FOUND", "Check the channel ID and the bot's access to it.");
+            case "not_in_channel":
+                return new RuntimeError("SLACK_NOT_IN_CHANNEL", "Invite the Slack bot to the channel first.");
+            case "users_not_found":
+                return new RuntimeError("SLACK_USER_NOT_FOUND", "Check that the user belongs to this Slack workspace.");
+            case "invalid_blocks":
+                return new RuntimeError("SLACK_INVALID_BLOCKS", "Check the message content and embed fields.");
+        }
     }
-
-    const coded = error as Partial<CodedError> & {
-        data?: { error?: string; response_metadata?: { messages?: string[] } };
-        retryAfter?: number;
-    };
-    if (coded?.code === ErrorCode.PlatformError && coded.data?.error) {
-        // Errors such as invalid_blocks explain the actual problem in response_metadata.
-        const details = coded.data.response_metadata?.messages ?? [];
-        const suffix = details.length > 0 ? ` (${details.join("; ")})` : "";
-        return new RuntimeError(code, `Slack API error: ${coded.data.error}${suffix}`);
+    if (failure?.code === ErrorCode.RateLimitedError) {
+        const delay = failure.retryAfter;
+        const retry = typeof delay === "number" && Number.isFinite(delay) ? `Retry after ${delay}s.` : "Retry later.";
+        return new RuntimeError("SLACK_RATE_LIMITED", `Slack rate limited the request. ${retry}`);
     }
-    if (coded?.code === ErrorCode.RateLimitedError) {
-        return new RuntimeError(code, `Slack rate limited the request. Retry after ${coded.retryAfter ?? "?"}s.`);
-    }
-    if (error instanceof Error) {
-        return new RuntimeError(code, error.message);
-    }
-    return new RuntimeError(code, "An unexpected error occurred while calling the Slack API.");
+    return new RuntimeError(code, "Slack could not complete the request. Check the inputs and bot permissions.");
 }
 
 /** A trimmed text, or `undefined` for null, undefined and blank values. */

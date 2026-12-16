@@ -10,7 +10,7 @@ import {
     RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
-import { getSlackClient, toRuntimeError } from "../helpers.js";
+import { getSlackClient, handleSlackError } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { parseSlackChannel, SlackChannel } from "../data_types/slackChannel.js";
 import { CHANNEL_ID_PARAMETER } from "./messageParameters.js";
@@ -46,7 +46,7 @@ export class SetChannelTopicFunction {
             }
             return parseSlackChannel(result.channel);
         } catch (error) {
-            throw toRuntimeError("SLACK_SET_CHANNEL_TOPIC_FAILED", error);
+            throw handleSlackError("SLACK_SET_CHANNEL_TOPIC_FAILED", error);
         }
     }
 }

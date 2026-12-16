@@ -9,7 +9,7 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
-import { getSlackClient, toRuntimeError, toMessageTs } from "../helpers.js";
+import { getSlackClient, handleSlackError, toMessageTs } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { CHANNEL_ID_PARAMETER, MESSAGE_ID_DESCRIPTION } from "./messageParameters.js";
 
@@ -40,7 +40,7 @@ export class DeleteMessageFunction {
             const result = await client.chat.delete({ channel: channelId, ts: toMessageTs(messageId, CODE) });
             return result.ok === true;
         } catch (error) {
-            throw toRuntimeError(CODE, error);
+            throw handleSlackError(CODE, error);
         }
     }
 }

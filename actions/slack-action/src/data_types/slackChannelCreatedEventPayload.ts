@@ -14,17 +14,17 @@ export const SlackChannelCreatedEventPayloadSchema = slackEventEnvelope(
         channel: z
             .object({
                 id: z.string().describe("The ID of the newly created channel."),
-                name: z.string().nullish().describe("The channel name without the leading #."),
-                created: dateSchema.nullish().describe("When the channel was created."),
-                creator: z.string().nullish().describe("The ID of the user who created the channel."),
-                is_channel: z.boolean().nullish().describe("Whether the conversation is a channel."),
+                name: z.string().nullish().default(null).describe("The channel name without the leading #."),
+                created: dateSchema.nullish().default(null).describe("When the channel was created."),
+                creator: z.string().nullish().default(null).describe("The ID of the user who created the channel."),
+                is_channel: z.boolean().nullish().default(null).describe("Whether the conversation is a channel."),
             })
             .describe("The channel that was created."),
-        event_ts: dateSchema.nullish().describe("When the event was dispatched."),
+        event_ts: dateSchema.nullish().default(null).describe("When the event was dispatched."),
     })
 );
 
-@Identifier("SlackChannelCreatedEventPayload")
-@Name({ code: "en-US", content: "SlackChannelCreatedEventPayload" })
+@Identifier("SLACK_CHANNEL_CREATED_EVENT_PAYLOAD")
+@Name({ code: "en-US", content: "Slack channel created event payload" })
 @Schema(SlackChannelCreatedEventPayloadSchema)
 export class SlackChannelCreatedEventPayload {}

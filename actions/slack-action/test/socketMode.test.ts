@@ -133,18 +133,20 @@ describe("toFlowPayload", () => {
                 event_time: 1712345678,
                 event: { type: "message", channel: "C1", ts: "1712345678.123456", event_ts: "1712345678.123456" },
             })
-        ).toEqual({
+        ).toMatchObject({
             type: "event_callback",
             event_time: 1712345678000000,
-            event: { type: "message", channel: "C1", ts: "1712345678.123456", event_ts: 1712345678123456 },
+            event: { thread_ts: null, type: "message", channel: "C1", ts: "1712345678.123456", event_ts: 1712345678123456 },
         });
     });
 
     it("keeps the reacted message ID and converts a created channel", () => {
         const reaction = toFlowPayload("events_api", {
-            event: { type: "reaction_added", item: { type: "message", channel: "C1", ts: "1712345678.000001" } },
+            type: "event_callback",
+            event: { type: "reaction_added", user: "U1", reaction: "eyes", item: { type: "message", channel: "C1", ts: "1712345678.000001" } },
         }) as { event: { item: { ts: string } } };
         const created = toFlowPayload("events_api", {
+            type: "event_callback",
             event: { type: "channel_created", channel: { id: "C1", created: 1712345678 } },
         }) as { event: { channel: { created: number } } };
 
@@ -152,8 +154,15 @@ describe("toFlowPayload", () => {
         expect(created.event.channel.created).toBe(1712345678000000);
     });
 
-    it("passes a slash command through unchanged", () => {
-        expect(toFlowPayload("slash_commands", { command: "/deploy" })).toEqual({ command: "/deploy" });
+    it("drops legacy verification tokens and undeclared fields from events and commands", () => {
+        const command = toFlowPayload("slash_commands", { token: "secret", command: "/deploy" });
+        expect(command).toMatchObject({ command: "/deploy", text: null });
+        const mention = toFlowPayload("events_api", {
+            type: "event_callback", token: "secret",
+            event: { type: "app_mention", channel: "C1", ts: "123.456789", internal: "secret" },
+        });
+        expect(mention).toMatchObject({ event: { channel: "C1", text: null } });
+        expect(JSON.stringify([command, mention])).not.toContain("secret");
     });
 });
 
@@ -179,7 +188,7 @@ describe("SlackSocketManager", () => {
 
         expect(created[0].client.disconnect).toHaveBeenCalledTimes(2);
         expect(created[1].client.disconnect).not.toHaveBeenCalled();
-        const delivery = eventsApi({ type: "message" });
+        const delivery = eventsApi({ type: "message", channel: "C1", ts: "1712345678.123456" });
         created[0].deliver(delivery);
         expect(delivery.ack).not.toHaveBeenCalled();
         expect(action.fire).not.toHaveBeenCalled();
@@ -201,7 +210,7 @@ describe("SlackSocketManager", () => {
         await vi.advanceTimersByTimeAsync(90_000);
 
         expect(created.map(({ appToken }) => appToken)).toEqual(["xapp-old", "xapp-ok", "xapp-old"]);
-        created[1].deliver(eventsApi({ type: "message" }));
+        created[1].deliver(eventsApi({ type: "message", channel: "C1", ts: "1712345678.123456" }));
         expect(action.fire).toHaveBeenCalledWith(2n, expect.anything());
         await manager.stop();
     });
@@ -227,7 +236,7 @@ describe("SlackSocketManager", () => {
         vi.useFakeTimers();
         const action = fakeAction([flow(1, "xapp-one", "SlackMessagePosted")]);
         const manager = new SlackSocketManager(action, fakeClients().createClient);
-        const delivery = eventsApi({ type: "message" });
+        const delivery = eventsApi({ type: "message", channel: "C1", ts: "1712345678.123456" });
         const body = { ...delivery.body, event_id: "EvSame" };
         await manager.handle("xapp-one", { ...delivery, body, envelope_id: "first" });
         action.flows.set(2n, flow(2, "xapp-one", "SlackMessagePosted"));
@@ -256,13 +265,29 @@ describe("SlackSocketManager", () => {
         const manager = new SlackSocketManager(action, fakeClients().createClient);
         const close = vi.fn();
         manager.start(() => ({ publish: async () => { throw new Error("offline"); }, close }));
-        const delivery = eventsApi({ type: "message" });
+        const delivery = eventsApi({ type: "message", channel: "C1", ts: "1712345678.123456" });
 
         await expect(manager.handle("xapp-one", delivery)).rejects.toThrow("offline");
         expect(delivery.ack).not.toHaveBeenCalled();
         expect(action.fire).not.toHaveBeenCalled();
         await manager.stop();
         expect(close).toHaveBeenCalledOnce();
+    });
+
+    it.each(["throw", "reject"])("isolates a flow that fails by %s", async (failure) => {
+        const action = fakeAction([flow(1, "xapp-one", "SlackMessagePosted"), flow(2, "xapp-one", "SlackMessagePosted")]);
+        action.fire.mockImplementationOnce(() => {
+            if (failure === "throw") throw new Error("private");
+            return Promise.reject(new Error("private"));
+        });
+        const report = vi.fn();
+        const manager = new SlackSocketManager(action, fakeClients().createClient, report);
+        const delivery = eventsApi({ type: "message", channel: "C1", ts: "1712345678.123456" });
+        await manager.handle("xapp-one", delivery);
+
+        expect(action.fire.mock.calls.map(([id]) => id)).toEqual([1n, 2n]);
+        expect(delivery.ack).toHaveBeenCalledOnce();
+        expect(report).toHaveBeenCalledExactlyOnceWith("flow 1 failed.");
     });
 
     it("opens one connection per app token the trigger flows use", () => {
@@ -311,7 +336,7 @@ describe("SlackSocketManager", () => {
 
         expect(delivery.ack).toHaveBeenCalledOnce();
         expect(action.fire.mock.calls.map(([flowId]) => flowId)).toEqual([10n, 11n]);
-        expect(action.fire).toHaveBeenCalledWith(10n, delivery.body);
+        expect(action.fire).toHaveBeenCalledWith(10n, toFlowPayload(delivery.type, delivery.body));
     });
 
     it("fires reaction flows only for the selected message", async () => {
@@ -325,6 +350,7 @@ describe("SlackSocketManager", () => {
         const manager = new SlackSocketManager(action, fakeClients().createClient);
         const delivery = eventsApi({
             type: "reaction_added",
+            user: "U1",
             reaction: "white_check_mark",
             item: { type: "message", channel: "C1", ts: "1712345678.123456" },
         });
@@ -367,7 +393,7 @@ describe("SlackSocketManager", () => {
         });
 
         await vi.waitFor(() => expect(action.fire).toHaveBeenCalledOnce());
-        expect(action.fire).toHaveBeenCalledWith(20n, { command: "/deploy", channel_id: "C1" });
+        expect(action.fire).toHaveBeenCalledWith(20n, expect.objectContaining({ command: "/deploy", channel_id: "C1" }));
     });
     it("only fires slash command flows whose command setting matches", async () => {
         const action = fakeAction([

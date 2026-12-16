@@ -8,7 +8,7 @@ import { Description, DisplayIcon, DisplayMessage, EventSetting, Identifier, Nam
 @Name({ code: "en-US", content: "Slack app mentioned" })
 @Description({ code: "en-US", content: "Triggered when the bot user is @-mentioned in a message (app_mention)." })
 @DisplayMessage({ code: "en-US", content: "Slack app mentioned" })
-@Signature("(appToken: SLACK_APP_TOKEN, channelId?: TEXT): SlackAppMentionEventPayload")
+@Signature("(appToken: SLACK_APP_TOKEN, channelId?: TEXT): SLACK_APP_MENTION_EVENT_PAYLOAD")
 @EventSetting({
     identifier: "appToken",
     name: [{ code: "en-US", content: "Slack app token" }],

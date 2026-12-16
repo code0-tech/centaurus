@@ -10,7 +10,7 @@ import {
     RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
-import { getSlackClient, toRuntimeError } from "../helpers.js";
+import { getSlackClient, handleSlackError } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { parseSlackChannel, SlackChannel } from "../data_types/slackChannel.js";
 
@@ -81,7 +81,7 @@ export class CreateChannelFunction {
             }
             return parseSlackChannel(result.channel);
         } catch (error) {
-            throw toRuntimeError(CODE, error);
+            throw handleSlackError(CODE, error);
         }
     }
 }

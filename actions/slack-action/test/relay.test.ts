@@ -1,3 +1,4 @@
+import "reflect-metadata";
 import { EventEmitter } from "node:events";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { expect, it, vi } from "vitest";

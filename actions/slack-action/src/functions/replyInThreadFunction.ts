@@ -9,7 +9,7 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
-import { buildMessageContent, getSlackClient, toRuntimeError, toMessageTs } from "../helpers.js";
+import { buildMessageContent, getSlackClient, handleSlackError, toMessageTs } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { SlackEmbed } from "../data_types/slackEmbed.js";
 import { parseSlackMessage, SlackMessage } from "../data_types/slackMessage.js";
@@ -57,7 +57,7 @@ export class ReplyInThreadFunction {
             });
             return parseSlackMessage(result);
         } catch (error) {
-            throw toRuntimeError(CODE, error);
+            throw handleSlackError(CODE, error);
         }
     }
 }

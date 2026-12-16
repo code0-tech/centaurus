@@ -1,3 +1,4 @@
+import "reflect-metadata";
 import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { once } from "node:events";
@@ -36,7 +37,7 @@ it("logs on, receives a Socket Mode event and posts the triggered message", asyn
         socket.send(JSON.stringify({ type: "hello" }));
         socket.send(JSON.stringify({
             type: "events_api", envelope_id: "env1",
-            payload: { type: "event_callback", event_id: "Ev1", event: { type: "message", channel: "CIN", text: "hello" } },
+            payload: { type: "event_callback", event_id: "Ev1", event: { type: "message", channel: "CIN", text: "hello", ts: "1712345678.123456" } },
         }));
     });
 
@@ -114,6 +115,24 @@ it("logs on, receives a Socket Mode event and posts the triggered message", asyn
             { flowExecution: { flowId: "7" } },
             { result: { nodeResult: { result: { oneofKind: "success" } } } },
         ]);
+        const registration = requests[0];
+        if (registration.oneofKind !== "logon" || !registration.logon.module) throw new Error("Missing module");
+        const { functionDefinitions, flowTypes, definitionDataTypes } = registration.logon.module;
+        expect(functionDefinitions.map((fn) => fn.runtimeName).sort()).toEqual([
+            "slackPostMessage", "slackReplyInThread", "slackUpdateMessage", "slackDeleteMessage", "slackAddReaction",
+            "slackSendDirectMessage", "slackUploadFile", "slackCreateChannel", "slackInviteToChannel",
+            "slackGetUserByEmail", "slackSetChannelTopic",
+        ].sort());
+        expect(flowTypes.map((flow) => flow.identifier).sort()).toEqual([
+            "SlackMessagePosted", "SlackAppMentioned", "SlackReactionAdded", "SlackChannelCreated", "SlackSlashCommand",
+        ].sort());
+        for (const fn of functionDefinitions) {
+            expect(fn.parameterDefinitions[0]).toMatchObject({ runtimeName: "botToken", optional: false });
+        }
+        for (const flow of flowTypes) {
+            expect(flow.settings[0]).toMatchObject({ identifier: "appToken", optional: false });
+            expect(definitionDataTypes.map((type) => type.identifier)).toContain(flow.signature.split("): ")[1]);
+        }
         expect(calls).toMatchObject([
             { path: "/api/apps.connections.open", token: "Bearer xapp-test" },
             { path: "/api/chat.postMessage", token: "Bearer xoxb-test", params: { channel: "COUT", text: "hello" } },

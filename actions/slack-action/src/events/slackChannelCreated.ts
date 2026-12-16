@@ -8,7 +8,7 @@ import { Description, DisplayIcon, DisplayMessage, EventSetting, Identifier, Nam
 @Name({ code: "en-US", content: "Slack channel created" })
 @Description({ code: "en-US", content: "Triggered when a new public channel is created in the workspace (channel_created)." })
 @DisplayMessage({ code: "en-US", content: "Slack channel created" })
-@Signature("(appToken: SLACK_APP_TOKEN): SlackChannelCreatedEventPayload")
+@Signature("(appToken: SLACK_APP_TOKEN): SLACK_CHANNEL_CREATED_EVENT_PAYLOAD")
 @EventSetting({
     identifier: "appToken",
     name: [{ code: "en-US", content: "Slack app token" }],

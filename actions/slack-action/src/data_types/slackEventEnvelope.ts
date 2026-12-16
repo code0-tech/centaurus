@@ -10,12 +10,11 @@ import { z } from "zod";
  */
 export const slackEventEnvelope = <T extends z.ZodType>(event: T) =>
     z.object({
-        token: z.string().nullish().describe("The deprecated verification token. Not needed: Socket Mode deliveries are authenticated by the app token."),
-        team_id: z.string().nullish().describe("The ID of the workspace the event happened in."),
-        api_app_id: z.string().nullish().describe("The ID of the Slack app the event was delivered to."),
+        team_id: z.string().nullish().default(null).describe("The ID of the workspace the event happened in."),
+        api_app_id: z.string().nullish().default(null).describe("The ID of the Slack app the event was delivered to."),
         type: z.string().describe("The envelope type. Always `event_callback` for Events API deliveries."),
-        event_id: z.string().nullish().describe("A unique identifier for this delivery, usable for deduplication."),
-        event_time: dateSchema.nullish().describe("When the event happened."),
-        event_context: z.string().nullish().describe("An opaque string identifying the event's subscription context."),
+        event_id: z.string().nullish().default(null).describe("A unique identifier for this delivery, usable for deduplication."),
+        event_time: dateSchema.nullish().default(null).describe("When the event happened."),
+        event_context: z.string().nullish().default(null).describe("An opaque string identifying the event's subscription context."),
         event,
     });

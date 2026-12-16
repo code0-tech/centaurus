@@ -1,8 +1,12 @@
 import "reflect-metadata";
 import { describe, expect, it, vi } from "vitest";
+import { RuntimeError } from "@code0-tech/hercules";
+import { ErrorCode } from "@slack/web-api";
+import { SlackUserSchema } from "../src/data_types/slackUser.js";
+import { SlackReactionSchema } from "../src/data_types/slackReaction.js";
 import { SlackMessageSchema } from "../src/data_types/slackMessage.js";
-import { parseSlackChannel } from "../src/data_types/slackChannel.js";
-import { parseSlackFile } from "../src/data_types/slackFile.js";
+import { parseSlackChannel, SlackChannelSchema } from "../src/data_types/slackChannel.js";
+import { parseSlackFile, SlackFileSchema } from "../src/data_types/slackFile.js";
 import { SlackSlashCommandPayloadSchema } from "../src/data_types/slackSlashCommandPayload.js";
 import { SlackReactionAddedEventPayloadSchema } from "../src/data_types/slackReactionAddedEventPayload.js";
 import { parseSlackMessage } from "../src/data_types/slackMessage.js";
@@ -12,11 +16,61 @@ import {
     fromSlackTs,
     fromUnixSeconds,
     getSlackClient,
+    handleSlackError,
     resolveUserId,
     toMessageTs,
 } from "../src/helpers.js";
 import { normalizeEmojiName } from "../src/functions/addReactionFunction.js";
 import { normalizeChannelName } from "../src/functions/createChannelFunction.js";
+
+describe("Slack outputs", () => {
+    it("keeps all declared keys and fills omitted nested fields with null", () => {
+        const channel = parseSlackChannel({ id: "C1", topic: { value: "Hello" } } as Parameters<typeof parseSlackChannel>[0]);
+        const file = parseSlackFile({ id: "F1" } as Parameters<typeof parseSlackFile>[0]);
+        const user = SlackUserSchema.parse({ id: "U1", profile: { display_name: "Ana" } });
+        const reaction = SlackReactionSchema.parse({ name: "eyes", item: { type: "message" } });
+        for (const [schema, result] of [
+            [SlackChannelSchema, channel],
+            [SlackFileSchema, file],
+            [SlackUserSchema, user],
+            [SlackReactionSchema, reaction],
+        ] as const) {
+            expect(Object.keys(result).sort()).toEqual(Object.keys(schema.shape).sort());
+            expect(Object.values(result)).not.toContain(undefined);
+        }
+        expect(channel.topic).toEqual({ value: "Hello", creator: null, last_set: null });
+        expect(user.profile?.email).toBeNull();
+        expect(reaction.item?.file).toBeNull();
+    });
+});
+
+describe("handleSlackError", () => {
+    it.each([
+        ["invalid_auth", "SLACK_INVALID_AUTH"],
+        ["token_revoked", "SLACK_INVALID_AUTH"],
+        ["token_expired", "SLACK_INVALID_AUTH"],
+        ["missing_scope", "SLACK_MISSING_SCOPE"],
+        ["channel_not_found", "SLACK_CHANNEL_NOT_FOUND"],
+        ["not_in_channel", "SLACK_NOT_IN_CHANNEL"],
+        ["users_not_found", "SLACK_USER_NOT_FOUND"],
+        ["invalid_blocks", "SLACK_INVALID_BLOCKS"],
+        ["unknown_error", "SLACK_POST_MESSAGE_FAILED"],
+    ])("maps %s without exposing vendor details", (error, code) => {
+        const failure = handleSlackError("SLACK_POST_MESSAGE_FAILED", {
+            code: ErrorCode.PlatformError,
+            data: { error, response_metadata: { messages: ["private-body"] } },
+        });
+        expect(failure.code).toBe(code);
+        expect(failure.message).not.toContain("private-body");
+    });
+
+    it("keeps trusted errors and redacts raw exceptions", () => {
+        const trusted = new RuntimeError("SLACK_TEST", "Check the channel.");
+        expect(handleSlackError("SLACK_FAILED", trusted)).toBe(trusted);
+        expect(handleSlackError("SLACK_FAILED", new Error("private-url")).message).not.toContain("private-url");
+        expect(handleSlackError("SLACK_FAILED", { code: ErrorCode.RateLimitedError, retryAfter: 12 }).description).toContain("12s");
+    });
+});
 
 describe("SlackMessageSchema", () => {
     it("parses a chat.postMessage response", () => {
@@ -195,7 +249,10 @@ describe("message IDs", () => {
             message: { text: "hi", thread_ts: "1503435900.000100", blocks: [{ type: "section" }] } as object,
         });
 
-        expect(message).toEqual({
+        expect(Object.keys(message).sort()).toEqual(Object.keys(SlackMessageSchema.shape).sort());
+        expect(message).not.toHaveProperty("blocks");
+        expect(message).toMatchObject({
+            permalink: null,
             ok: true,
             channel: "C1",
             ts: "1503435956.000247",

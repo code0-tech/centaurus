@@ -1,12 +1,9 @@
 # Slack Action
 
-Slack integration for the **Hercules** automation platform — the canonical
-"notify a human / capture a human decision" step in a flow.
+Send messages and files, manage channels and start flows from Slack events and slash commands.
 
-Messages, threads, reactions, files and channel/user operations go out through
-the Slack Web API; inbound Slack events arrive over
-[Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode), so the
-action needs no public URL.
+Slack delivers events over [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode).
+The action needs no public URL.
 
 ## Credentials
 
@@ -76,11 +73,11 @@ app's socket. Replace the token in the affected flows to resume delivery.
 
 | Trigger | Slack event | Payload |
 |---------|-------------|---------|
-| `SlackMessagePosted` | `message.channels` (also `message.groups`, `message.im`, `message.mpim` if subscribed) | `SlackMessagePostedEventPayload` |
-| `SlackAppMentioned` | `app_mention` | `SlackAppMentionEventPayload` |
-| `SlackReactionAdded` | `reaction_added` | `SlackReactionAddedEventPayload` |
-| `SlackChannelCreated` | `channel_created` | `SlackChannelCreatedEventPayload` |
-| `SlackSlashCommand` | slash command invocation | `SlackSlashCommandPayload` |
+| `SlackMessagePosted` | `message.channels` (also `message.groups`, `message.im`, `message.mpim` if subscribed) | `SLACK_MESSAGE_POSTED_EVENT_PAYLOAD` |
+| `SlackAppMentioned` | `app_mention` | `SLACK_APP_MENTION_EVENT_PAYLOAD` |
+| `SlackReactionAdded` | `reaction_added` | `SLACK_REACTION_ADDED_EVENT_PAYLOAD` |
+| `SlackChannelCreated` | `channel_created` | `SLACK_CHANNEL_CREATED_EVENT_PAYLOAD` |
+| `SlackSlashCommand` | slash command invocation | `SLACK_SLASH_COMMAND_PAYLOAD` |
 
 The four Events API triggers receive Slack's `event_callback` envelope
 (`{ team_id, event_id, event: { … } }`); a slash command receives its flat fields
@@ -116,7 +113,7 @@ The command is acknowledged immediately without a visible reply. Reply from the
 flow with `slackPostMessage` into `channel_id`, or post to the payload's
 `response_url` for up to 30 minutes afterwards.
 
-### Setting up the Slack app
+## Setup
 
 1. **Socket Mode**: enable it under *Settings → Socket Mode*.
 2. **App token**: create one under *Basic Information → App-Level Tokens* with the
@@ -129,10 +126,28 @@ flow with `slackPostMessage` into `channel_id`, or post to the payload's
    needed either.
 5. Reinstall the app to the workspace after changing scopes or events.
 
+### Slack app scopes
+
+The bot token needs the scopes for the functions and events a flow actually uses:
+
+| Scope | Used by |
+|-------|---------|
+| `chat:write` | `slackPostMessage`, `slackReplyInThread`, `slackUpdateMessage`, `slackDeleteMessage`, `slackSendDirectMessage` |
+| `reactions:write` | `slackAddReaction` |
+| `files:write` | `slackUploadFile` |
+| `channels:manage`, `groups:write` | `slackCreateChannel`, `slackInviteToChannel`, `slackSetChannelTopic` |
+| `im:write` | `slackSendDirectMessage` |
+| `users:read`, `users:read.email` | `slackGetUserByEmail`, and email addresses in `slackSendDirectMessage` / `slackInviteToChannel` |
+| `channels:history`, `app_mentions:read`, `reactions:read`, `channels:read` | the corresponding events |
+
+All API calls go through the official
+[`@slack/web-api`](https://www.npmjs.com/package/@slack/web-api) SDK, which
+handles authentication, retries and rate limit backoff.
+
 ## Data types
 
-One class per file in `src/data_types/`, each a hand-written `zod` schema
-registered with `@Identifier` / `@Name` / `@Schema`:
+Returned objects and event payloads include all declared fields. Optional fields
+that Slack omits have the value `null`.
 
 | Data type | Description |
 |-----------|-------------|
@@ -160,7 +175,7 @@ those parameters also accept a message link copied from Slack.
 The five event payload schemas live next to them; the four Events API ones share
 the envelope built by `src/data_types/slackEventEnvelope.ts`.
 
-## Configuration
+## ENV
 
 Use the [shared Hercules variables](../../README.md) to connect to Aquila.
 `HERCULES_AUTH_TOKEN`, `HERCULES_AQUILA_URL`, `HERCULES_ACTION_ID` and
@@ -168,10 +183,14 @@ Use the [shared Hercules variables](../../README.md) to connect to Aquila.
 `ACTION_ID` and `VERSION` respectively. Slack credentials belong to individual
 flows (see [Credentials](#credentials)).
 
+| Variable | When to set it |
+|----------|----------------|
+| `SLACK_NATS_URL` | Required on all replicas when scaling out. Leave unset for one replica. |
+
 ### Multiple replicas
 
-For one replica, leave `SLACK_NATS_URL` unset. Before scaling out, set it on
-**every replica** to the same NATS server, for example `nats://nats:4222`.
+Point `SLACK_NATS_URL` at the same NATS server on every replica, for example
+`nats://nats:4222`.
 Aquila splits flows by project, while Slack sends each event to just one socket.
 Without the relay, the receiving replica can miss flows owned by other replicas.
 
@@ -180,21 +199,3 @@ dedicated NATS account and a `tls://` URL for remote connections. Each replica
 subscribes only for its own app tokens. The action encrypts events with a key
 derived from the app token and action ID. Core NATS delivers to live subscribers
 only. A disconnected replica cannot replay missed events.
-
-### Slack app scopes
-
-The bot token needs the scopes for the functions and events a flow actually uses:
-
-| Scope | Used by |
-|-------|---------|
-| `chat:write` | `slackPostMessage`, `slackReplyInThread`, `slackUpdateMessage`, `slackDeleteMessage`, `slackSendDirectMessage` |
-| `reactions:write` | `slackAddReaction` |
-| `files:write` | `slackUploadFile` |
-| `channels:manage`, `groups:write` | `slackCreateChannel`, `slackInviteToChannel`, `slackSetChannelTopic` |
-| `im:write` | `slackSendDirectMessage` |
-| `users:read`, `users:read.email` | `slackGetUserByEmail`, and email addresses in `slackSendDirectMessage` / `slackInviteToChannel` |
-| `channels:history`, `app_mentions:read`, `reactions:read`, `channels:read` | the corresponding events |
-
-All API calls go through the official
-[`@slack/web-api`](https://www.npmjs.com/package/@slack/web-api) SDK, which
-handles authentication, retries and rate limit backoff.

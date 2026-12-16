@@ -8,7 +8,7 @@ import { Description, DisplayIcon, DisplayMessage, EventSetting, Identifier, Nam
 @Name({ code: "en-US", content: "Slack reaction added" })
 @Description({ code: "en-US", content: "Triggered when a member adds an emoji reaction to a message or file (reaction_added). Use it to drive approval and reaction-role flows." })
 @DisplayMessage({ code: "en-US", content: "Slack reaction added" })
-@Signature("(appToken: SLACK_APP_TOKEN, channelId?: TEXT, messageId?: TEXT): SlackReactionAddedEventPayload")
+@Signature("(appToken: SLACK_APP_TOKEN, channelId?: TEXT, messageId?: TEXT): SLACK_REACTION_ADDED_EVENT_PAYLOAD")
 @EventSetting({
     identifier: "appToken",
     name: [{ code: "en-US", content: "Slack app token" }],

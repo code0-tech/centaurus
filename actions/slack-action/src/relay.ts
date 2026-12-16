@@ -52,7 +52,11 @@ export function slackRelay(nats: NatsConnection, actionId: string): SlackRelay {
                     console.error("Could not read a Slack relay event.");
                     return;
                 }
-                receive(event);
+                try {
+                    receive(event);
+                } catch {
+                    console.error("Could not dispatch a Slack relay event.");
+                }
             },
         });
         return {

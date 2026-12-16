@@ -9,7 +9,7 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
-import { buildMessageContent, getSlackClient, toRuntimeError } from "../helpers.js";
+import { buildMessageContent, getSlackClient, handleSlackError } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { SlackEmbed } from "../data_types/slackEmbed.js";
 import { parseSlackMessage, SlackMessage } from "../data_types/slackMessage.js";
@@ -46,7 +46,7 @@ export class PostMessageFunction {
             });
             return parseSlackMessage(result);
         } catch (error) {
-            throw toRuntimeError("SLACK_POST_MESSAGE_FAILED", error);
+            throw handleSlackError("SLACK_POST_MESSAGE_FAILED", error);
         }
     }
 }

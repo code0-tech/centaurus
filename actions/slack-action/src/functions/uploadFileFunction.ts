@@ -11,7 +11,7 @@ import {
     RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
-import { getSlackClient, toRuntimeError } from "../helpers.js";
+import { getSlackClient, handleSlackError } from "../helpers.js";
 import { BOT_TOKEN_PARAMETER, SlackBotToken } from "../data_types/slackTokens.js";
 import { parseSlackFile, SlackFile } from "../data_types/slackFile.js";
 import { CHANNEL_ID_PARAMETER } from "./messageParameters.js";
@@ -58,7 +58,7 @@ export class UploadFileFunction {
             }
             return parseSlackFile(uploaded);
         } catch (error) {
-            throw toRuntimeError("SLACK_UPLOAD_FILE_FAILED", error);
+            throw handleSlackError("SLACK_UPLOAD_FILE_FAILED", error);
         }
     }
 }

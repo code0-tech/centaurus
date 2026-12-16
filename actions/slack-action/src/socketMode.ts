@@ -4,7 +4,12 @@ import { toAllowedValue } from "@code0-tech/tucana/helpers";
 import { SocketModeClient, UnrecoverableSocketModeStartError } from "@slack/socket-mode";
 import { WebAPIPlatformError } from "@slack/web-api";
 import type { SlackRelay, SlackSubscription } from "./relay.js";
-import { fromSlackTs, fromUnixSeconds, normalizeMessageTs, withoutUndefined } from "./helpers.js";
+import { fromSlackTs, fromUnixSeconds, normalizeMessageTs, slackLogger } from "./helpers.js";
+import { SlackAppMentionEventPayloadSchema } from "./data_types/slackAppMentionEventPayload.js";
+import { SlackChannelCreatedEventPayloadSchema } from "./data_types/slackChannelCreatedEventPayload.js";
+import { SlackMessagePostedEventPayloadSchema } from "./data_types/slackMessagePostedEventPayload.js";
+import { SlackReactionAddedEventPayloadSchema } from "./data_types/slackReactionAddedEventPayload.js";
+import { SlackSlashCommandPayloadSchema } from "./data_types/slackSlashCommandPayload.js";
 
 export { normalizeMessageTs };
 
@@ -98,12 +103,10 @@ export function routeDelivery(type: string, body: SlackSocketDelivery["body"]): 
  * the message ID parameters of the functions.
  */
 export function toFlowPayload(type: string, body: SlackSocketDelivery["body"]): PlainValue {
-    if (type !== "events_api" || !body?.event) {
-        return withoutUndefined(body ?? null);
-    }
+    if (type === "slash_commands") return SlackSlashCommandPayloadSchema.parse(body);
 
     const event = body.event;
-    return withoutUndefined({
+    const envelope = {
         ...body,
         event_time: fromUnixSeconds(body.event_time),
         event: {
@@ -114,7 +117,16 @@ export function toFlowPayload(type: string, body: SlackSocketDelivery["body"]): 
                     ? { ...event.channel, created: fromUnixSeconds(event.channel.created) }
                     : event.channel,
         },
-    });
+    };
+    // Only expose the declared fields. Slack also sends internal metadata and
+    // a legacy verification token, neither of which belongs in a flow.
+    switch (event.type) {
+        case "message": return SlackMessagePostedEventPayloadSchema.parse(envelope);
+        case "app_mention": return SlackAppMentionEventPayloadSchema.parse(envelope);
+        case "reaction_added": return SlackReactionAddedEventPayloadSchema.parse(envelope);
+        case "channel_created": return SlackChannelCreatedEventPayloadSchema.parse(envelope);
+        default: throw new Error("Unsupported Slack event.");
+    }
 }
 
 /** A flow's setting as a plain value, or `undefined` if it is not set. */
@@ -184,12 +196,12 @@ export class SlackSocketManager {
         private readonly createClient: (appToken: string) => SlackSocketClient = (appToken) =>
             new SocketModeClient({
                 appToken,
+                logger: slackLogger,
                 // Handle every reconnect here so a rejected refresh stays local to the token.
                 autoReconnectEnabled: false,
                 clientOptions: { retryConfig: { retries: 0 }, timeout: 15_000 },
             }),
-        private readonly reportError: (message: string, error?: unknown) => void = (message, error) =>
-            console.error(`Slack Socket Mode: ${message}`, error instanceof Error ? error.message : (error ?? ""))
+        private readonly reportError: (message: string) => void = (message) => console.error(`Slack Socket Mode: ${message}`)
     ) {}
 
     start(relay?: SlackRelay): void {
@@ -213,7 +225,7 @@ export class SlackSocketManager {
     private async close(connection: Connection): Promise<void> {
         clearTimeout(connection.retry);
         connection.relay?.close();
-        await connection.client?.disconnect().catch((error) => this.reportError("disconnect failed.", error));
+        await connection.client?.disconnect().catch(() => this.reportError("disconnect failed."));
     }
 
     readonly sync = (): void => {
@@ -251,14 +263,17 @@ export class SlackSocketManager {
         const retry = (error?: unknown) => {
             if (!current()) return;
             connection.client = undefined;
-            if (error) this.reportError("could not connect to Slack.", error);
-            if (error instanceof WebAPIPlatformError && AUTH_ERRORS.has(error.data.error)) return;
+            if (error instanceof WebAPIPlatformError && AUTH_ERRORS.has(error.data.error)) {
+                this.reportError("Slack rejected the app token. Replace it in the affected flows.");
+                return;
+            }
+            if (error) this.reportError("could not connect to Slack. Retrying.");
             connection.retry = setTimeout(() => {
                 if (this.connections.get(token) === connection) this.open(token, connection, Math.min(delay * 2, 60_000));
             }, delay);
         };
         client.on("slack_event", (event) => {
-            if (current()) void this.handle(token, event).catch((error) => this.reportError("delivery failed.", error));
+            if (current()) void this.handle(token, event).catch(() => this.reportError("delivery failed."));
         });
         client.once("disconnected", () => retry());
         client.start().then(() => {
@@ -277,7 +292,7 @@ export class SlackSocketManager {
             this.dispatch(token, event);
         }
         if (ACKNOWLEDGED_TYPES.has(type)) {
-            await ack().catch((error) => this.reportError("could not acknowledge a delivery.", error));
+            await ack().catch(() => this.reportError("could not acknowledge a delivery."));
         }
     }
 
@@ -289,9 +304,16 @@ export class SlackSocketManager {
         let payload: PlainValue | undefined;
         for (const flow of this.action.flows.values()) {
             if (flow.type !== route.flowType || appTokenOf(flow) !== token || !matchesFilters(flow, route)) continue;
-            if (this.isRetry(flow.flowId, id)) continue;
             payload ??= toFlowPayload(type, body);
-            this.action.fire(flow.flowId, payload).catch((error) => this.reportError(`flow ${flow.flowId} failed.`, error));
+            if (!this.isRetry(flow.flowId, id)) void this.fire(flow.flowId, payload);
+        }
+    }
+
+    private async fire(flowId: bigint, payload: PlainValue): Promise<void> {
+        try {
+            await this.action.fire(flowId, payload);
+        } catch {
+            this.reportError(`flow ${flowId} failed.`);
         }
     }
 
