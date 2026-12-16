@@ -342,8 +342,22 @@ describe("listing", () => {
         });
         await expect(new AirtableListRecordsFunction().run(
             undefined, "pat", "appX", "tblY", undefined, undefined, undefined, 200
-        )).rejects.toMatchObject({ code: "AIRTABLE_RESULT_TOO_LARGE" });
+        )).rejects.toMatchObject({
+            code: "AIRTABLE_RESULT_TOO_LARGE",
+            description: expect.stringMatching(/lower maxRecords or narrow the filter/i),
+        });
         expect(calls).toHaveLength(1);
+    });
+
+    it("counts the encoded bytes across pages and stops at the first oversized page", async () => {
+        const page = (prefix: string) => Array.from({ length: 100 }, (_, i) =>
+            record(prefix + i, { Note: "é".repeat(3000) }));
+        respond(200, { records: page("a"), offset: "next" });
+        respond(200, { records: page("b"), offset: "more" });
+        await expect(new AirtableListRecordsFunction().run(
+            undefined, "pat", "appX", "tblY", undefined, undefined, undefined, 300
+        )).rejects.toMatchObject({ code: "AIRTABLE_RESULT_TOO_LARGE" });
+        expect(calls).toHaveLength(2);
     });
 
     it("follows the offset until the limit", async () => {

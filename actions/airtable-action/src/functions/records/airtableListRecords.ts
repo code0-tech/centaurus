@@ -1,5 +1,5 @@
 import { accountFor } from "../../client.js";
-import { Description, type FunctionContext, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
+import { Description, type FunctionContext, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, RuntimeError, Signature } from "@code0-tech/hercules";
 import { handleAirtableError, listRecords, parseSort } from "../../helpers.js";
 import { AirtableRecordListType } from "../../data_types/airtableRecordList.js";
 import { AirtableSortType } from "../../data_types/airtableSort.js";
@@ -69,6 +69,9 @@ export class AirtableListRecordsFunction {
 
             return { records };
         } catch (error) {
+            if (error instanceof RuntimeError && error.code === "AIRTABLE_RESULT_TOO_LARGE") {
+                throw new RuntimeError(error.code, "The Airtable result is too large. Lower maxRecords or narrow the filter.");
+            }
             return handleAirtableError(error, "AIRTABLE_LIST_RECORDS_FAILED", "Failed to read the Airtable records.");
         }
     }
