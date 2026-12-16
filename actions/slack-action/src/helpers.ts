@@ -225,7 +225,15 @@ export function buildMessageContent(
 }
 
 const MENTION = /^<@([UW][A-Z0-9]+)(?:\|[^>]*)?>$/;
-const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const EMAIL = /^[^\s@<>,]+@[^\s@<>,]+\.[^\s@<>,]+$/;
+
+// Both conversations.open and conversations.invite interpret commas as extra recipients.
+function singleUserId(id: string, code: string): string {
+    if (!/^[UW][A-Z0-9]+$/.test(id)) {
+        throw new RuntimeError(code, "Provide one Slack user ID, mention or email address.");
+    }
+    return id;
+}
 
 /**
  * Resolves the ways a flow can name a workspace member into a user ID: a user
@@ -242,12 +250,8 @@ export async function resolveUserId(
     if (value === undefined) {
         return undefined;
     }
-    const mention = MENTION.exec(value);
-    if (mention) {
-        return mention[1];
-    }
     if (!EMAIL.test(value)) {
-        return value;
+        return singleUserId(MENTION.exec(value)?.[1] ?? value, code);
     }
     const id = await client.users
         .lookupByEmail({ email: value })
@@ -259,5 +263,5 @@ export async function resolveUserId(
     if (!id) {
         throw new RuntimeError(code, `No Slack user found for the email address ${value}.`);
     }
-    return id;
+    return singleUserId(id, code);
 }

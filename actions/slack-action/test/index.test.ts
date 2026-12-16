@@ -304,6 +304,20 @@ describe("resolveUserId", () => {
         await expect(resolveUserId(slack, undefined, "X")).resolves.toBeUndefined();
     });
 
+    it.each(["U123,U456", "<@U123>,<@U456>", "a@example.org,b@example.org", "alice", "C123"])(
+        "rejects %s instead of passing a recipient list or name to Slack",
+        async (input) => {
+            const slack = client(async () => ({ user: { id: "U123" } }));
+            await expect(resolveUserId(slack, input, "X")).rejects.toThrow(/one Slack user/);
+        }
+    );
+
+    it("validates the resolved ID as well as direct input", async () => {
+        const slack = client(async () => ({ user: { id: "U123,U456" } }));
+        await expect(resolveUserId(slack, "a@example.org", "X")).rejects.toThrow(/one Slack user/);
+        expect(await resolveUserId(slack, "W0123", "X")).toBe("W0123");
+    });
+
     it("names the email address no user was found for", async () => {
         const slack = client(async () => {
             throw { code: "slack_webapi_platform_error", data: { error: "users_not_found" } };
