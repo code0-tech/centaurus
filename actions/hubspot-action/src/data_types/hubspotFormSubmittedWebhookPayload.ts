@@ -1,5 +1,6 @@
 import { Identifier, Name, Schema } from "@code0-tech/hercules";
 import { z } from "zod";
+import { hubSpotPropertiesSchema } from "./hubspotObjectBase.js";
 
 /**
  * Body of a HubSpot form-submission webhook. HubSpot has no app webhook
@@ -20,8 +21,7 @@ export const HubSpotFormSubmittedWebhookPayloadSchema = z.object({
         .array(z.object({ name: z.string(), value: z.string() }))
         .optional()
         .describe("The submitted form fields."),
-    properties: z
-        .record(z.string(), z.string().nullable())
+    properties: hubSpotPropertiesSchema
         .optional()
         .describe("Properties of the enrolled contact, if the workflow sends them."),
 });

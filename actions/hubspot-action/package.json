@@ -18,7 +18,7 @@
   "dependencies": {
     "@code0-tech/hercules": "^1.9.0",
     "@hubspot/api-client": "^14.0.0",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -29,6 +29,10 @@
   },
   "lint": {
     "ignore": {
+      "PKG-02": {
+        "reason": "The shared Zod 4.4.3 pin is affected by GHSA-mrhx-c7xc-m3w5. Use 4.6.7 for webhook and CRM validation until discord-action moves to a patched release.",
+        "targets": ["package.json"]
+      },
       "CRED-01": {
         "reason": "The two value builders run locally without credentials. Signature verification uses the app client secret, while CRM calls require an access token.",
         "targets": [
@@ -38,5 +42,8 @@
         ]
       }
     }
+  },
+  "overrides": {
+    "minimatch": "^11.0.8"
   }
 }

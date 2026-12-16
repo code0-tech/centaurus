@@ -4,8 +4,15 @@ import { describe, expect, it } from "vitest";
 import { HubSpotVerifyWebhookSignatureFunction } from "../src/functions/hubspotVerifyWebhookSignatureFunction.js";
 import { HubSpotDealStageChangedWebhookPayloadSchema } from "../src/data_types/hubspotDealStageChangedWebhookPayload.js";
 import { HubSpotContactCreatedWebhookPayloadSchema } from "../src/data_types/hubspotContactCreatedWebhookPayload.js";
+import { HubSpotFormSubmittedWebhookPayloadSchema } from "../src/data_types/hubspotFormSubmittedWebhookPayload.js";
 
 describe("webhook delivery", () => {
+    it("keeps arbitrary CRM property names and checks their values", () => {
+        const properties = { email: "lead@example.org", custom_score: "10", last_touch: null };
+        expect(HubSpotFormSubmittedWebhookPayloadSchema.parse({ properties })).toEqual({ properties });
+        expect(HubSpotFormSubmittedWebhookPayloadSchema.safeParse({ properties: { email: {} } }).success).toBe(false);
+    });
+
     it("checks the original bytes even when the REST adapter reorders the parsed object", async () => {
         const raw_body = '[{"objectId": 42,"subscriptionType":"contact.creation"}]';
         const signature = createHash("sha256").update("secret" + raw_body).digest("hex");
