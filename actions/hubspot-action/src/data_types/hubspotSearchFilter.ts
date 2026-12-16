@@ -26,12 +26,25 @@ export class HubSpotSearchOperatorDataType {}
  * See https://developers.hubspot.com/docs/api/crm/search
  */
 export const HubSpotSearchFilterSchema = z.object({
-    propertyName: z.string().describe("The property to filter on."),
+    propertyName: z.string().trim().min(1).describe("The property to filter on."),
     operator: HubSpotSearchOperatorSchema.describe("The comparison operator."),
     value: z.string().optional().describe("The value to compare against."),
     values: z.array(z.string()).optional().describe("The values for IN / NOT_IN."),
     highValue: z.string().optional().describe("The upper bound for BETWEEN."),
-});
+}).refine(({ operator, value, values, highValue }) => {
+    switch (operator) {
+        case "HAS_PROPERTY":
+        case "NOT_HAS_PROPERTY":
+            return true;
+        case "IN":
+        case "NOT_IN":
+            return Boolean(values?.length);
+        case "BETWEEN":
+            return value !== undefined && highValue !== undefined;
+        default:
+            return value !== undefined;
+    }
+}, "Missing comparison value for the selected operator.");
 export type HubSpotSearchFilter = z.infer<typeof HubSpotSearchFilterSchema>;
 
 @Identifier("HUBSPOT_SEARCH_FILTER")

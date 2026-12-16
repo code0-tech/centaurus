@@ -11,7 +11,7 @@ export const HubSpotAssociationSchema = z.object({
     associationCategory: z
         .enum(["HUBSPOT_DEFINED", "USER_DEFINED", "INTEGRATOR_DEFINED"])
         .describe("Who defined the association type."),
-    associationTypeId: z.number().describe("The numeric association type id."),
+    associationTypeId: z.number().int().positive().describe("The numeric association type id."),
 });
 export type HubSpotAssociation = z.infer<typeof HubSpotAssociationSchema>;
 

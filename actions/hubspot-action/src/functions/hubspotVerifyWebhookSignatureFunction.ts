@@ -2,8 +2,7 @@ import {
     Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
     Identifier, Name, Parameter, RuntimeError, Signature,
 } from "@code0-tech/hercules";
-import { verifyWebhookSignature } from "../helpers.js";
-
+import { handleHubSpotError, verifyWebhookSignature } from "../helpers.js";
 import { isDeepStrictEqual } from "node:util";
 
 interface RestAdapterInput {
@@ -26,16 +25,17 @@ export class HubSpotVerifyWebhookSignatureFunction {
     run(_context: FunctionContext, ClientSecret: string, Input: RestAdapterInput, RequestUrl?: string): boolean {
         const clientSecret = ClientSecret?.trim();
         if (!clientSecret) {
-            throw new RuntimeError("MISSING_HUBSPOT_CLIENT_SECRET", "No HubSpot client secret was given.");
+            throw new RuntimeError("HUBSPOT_MISSING_CLIENT_SECRET", "No HubSpot client secret was given.");
         }
         const raw = Input?.raw_body;
         if (typeof raw !== "string") return false;
         try {
             // A flow may have modified its copy of the parsed payload.
             if (!isDeepStrictEqual(JSON.parse(raw), Input.payload)) return false;
-        } catch {
-            return false;
+            return verifyWebhookSignature(clientSecret, Input.headers, raw, "POST", RequestUrl);
+        } catch (error) {
+            if (error instanceof SyntaxError) return false;
+            handleHubSpotError(error, "HUBSPOT_INVALID_SIGNATURE_INPUT");
         }
-        return verifyWebhookSignature(clientSecret, Input.headers, raw, "POST", RequestUrl);
     }
 }

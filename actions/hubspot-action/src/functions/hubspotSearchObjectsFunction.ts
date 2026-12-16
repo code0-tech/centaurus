@@ -1,8 +1,8 @@
 import {
     Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
-import { searchObjects } from "../helpers.js";
+import { handleHubSpotError, searchObjects } from "../helpers.js";
 import { HubSpotSearchResult } from "../data_types/hubspotSearchResult.js";
 import { HubSpotSearchFilter } from "../data_types/hubspotSearchFilter.js";
 
@@ -24,8 +24,7 @@ export class HubSpotSearchObjectsFunction {
         try {
             return await searchObjects(ObjectType, Filters, Query, Properties, Limit, AccessToken);
         } catch (error) {
-            if (error instanceof RuntimeError) throw error;
-            throw new RuntimeError("ERROR_SEARCHING_HUBSPOT_OBJECTS", error instanceof Error ? error.message : "unknown error");
+            handleHubSpotError(error, "ERROR_SEARCHING_HUBSPOT_OBJECTS");
         }
     }
 }

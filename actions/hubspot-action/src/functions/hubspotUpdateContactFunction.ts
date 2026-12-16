@@ -1,8 +1,8 @@
 import {
     Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
-import { updateContact, PropertiesInput } from "../helpers.js";
+import { handleHubSpotError, updateContact, PropertiesInput } from "../helpers.js";
 import { HubSpotContact } from "../data_types/hubspotContact.js";
 
 @Identifier("hubspotUpdateContact")
@@ -20,8 +20,7 @@ export class HubSpotUpdateContactFunction {
         try {
             return await updateContact(ContactId, Properties, AccessToken);
         } catch (error) {
-            if (error instanceof RuntimeError) throw error;
-            throw new RuntimeError("ERROR_UPDATING_HUBSPOT_CONTACT", error instanceof Error ? error.message : "unknown error");
+            handleHubSpotError(error, "ERROR_UPDATING_HUBSPOT_CONTACT");
         }
     }
 }

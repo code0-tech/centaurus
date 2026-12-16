@@ -1,8 +1,8 @@
 import {
     Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
-import { associate } from "../helpers.js";
+import { handleHubSpotError, associate } from "../helpers.js";
 import { HubSpotAssociation } from "../data_types/hubspotAssociation.js";
 
 @Identifier("hubspotAssociate")
@@ -23,8 +23,7 @@ export class HubSpotAssociateFunction {
         try {
             return await associate(FromObjectType, FromId, ToObjectType, ToId, AssociationType, AccessToken);
         } catch (error) {
-            if (error instanceof RuntimeError) throw error;
-            throw new RuntimeError("ERROR_ASSOCIATING_HUBSPOT_OBJECTS", error instanceof Error ? error.message : "unknown error");
+            handleHubSpotError(error, "ERROR_ASSOCIATING_HUBSPOT_OBJECTS");
         }
     }
 }

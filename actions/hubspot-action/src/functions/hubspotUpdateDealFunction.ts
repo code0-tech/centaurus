@@ -1,8 +1,8 @@
 import {
     Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
-import { updateDeal, PropertiesInput } from "../helpers.js";
+import { handleHubSpotError, updateDeal, PropertiesInput } from "../helpers.js";
 import { HubSpotDeal } from "../data_types/hubspotDeal.js";
 
 @Identifier("hubspotUpdateDeal")
@@ -20,8 +20,7 @@ export class HubSpotUpdateDealFunction {
         try {
             return await updateDeal(DealId, Properties, AccessToken);
         } catch (error) {
-            if (error instanceof RuntimeError) throw error;
-            throw new RuntimeError("ERROR_UPDATING_HUBSPOT_DEAL", error instanceof Error ? error.message : "unknown error");
+            handleHubSpotError(error, "ERROR_UPDATING_HUBSPOT_DEAL");
         }
     }
 }

@@ -25,7 +25,7 @@ export function getClient(accessToken: string): Client {
     const token = accessToken?.trim();
     if (!token) {
         throw new RuntimeError(
-            "MISSING_HUBSPOT_ACCESS_TOKEN",
+            "HUBSPOT_MISSING_ACCESS_TOKEN",
             "No HubSpot access token was given."
         );
     }
@@ -51,21 +51,24 @@ export function parseProperties(
             parsed = JSON.parse(input);
         } catch {
             throw new RuntimeError(
-                "INVALID_HUBSPOT_PROPERTIES",
+                "HUBSPOT_INVALID_PROPERTIES",
                 `The ${field} value must be a property map or a valid JSON object string.`
             );
         }
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         throw new RuntimeError(
-            "INVALID_HUBSPOT_PROPERTIES",
+            "HUBSPOT_INVALID_PROPERTIES",
             `The ${field} value must be an object of property name/value pairs.`
         );
     }
     const out: Record<string, string> = {};
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
         if (value === null || value === undefined) continue;
-        out[key] = typeof value === "string" ? value : String(value);
+        if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+            throw new RuntimeError("HUBSPOT_INVALID_PROPERTIES", "Use only text, numbers or booleans as property values.");
+        }
+        out[key] = String(value);
     }
     return out;
 }
@@ -90,17 +93,29 @@ function toPlainObject(obj: {
     };
 }
 
-/** Maps a HubSpot SDK/ApiException error into a stable RuntimeError. */
-export function throwHubSpotError(error: unknown, code: string, context?: string): never {
-    const anyErr = error as { code?: number; body?: unknown; message?: string };
-    const status = anyErr?.code;
-    const detail =
-        (anyErr?.body && typeof anyErr.body === "object"
-            ? JSON.stringify(anyErr.body)
-            : anyErr?.message) ?? "unknown error";
-    console.error("HubSpot API error:", status, detail);
-    const prefix = context ? `${context}. ` : "";
-    throw new RuntimeError(code, `${prefix}HubSpot API error ${status ?? ""}: ${detail}`);
+/** SDK errors may include entire CRM records. Expose only trusted messages. */
+export function handleHubSpotError(error: unknown, fallback: string, message = "The HubSpot operation failed."): never {
+    if (error instanceof RuntimeError) throw error;
+    const status = (error as { code?: unknown } | null)?.code;
+    switch (status) {
+        case 400:
+            throw new RuntimeError("HUBSPOT_INVALID_INPUT", "HubSpot rejected the request. Check the property names and values.");
+        case 401:
+            throw new RuntimeError("HUBSPOT_UNAUTHORIZED", "Check the HubSpot access token.");
+        case 403:
+            throw new RuntimeError("HUBSPOT_FORBIDDEN", "The HubSpot app lacks permission for this operation.");
+        case 404:
+            throw new RuntimeError("HUBSPOT_NOT_FOUND", "The HubSpot record was not found.");
+        case 409:
+            throw new RuntimeError("HUBSPOT_CONFLICT", "The record conflicts with an existing HubSpot record.");
+        case 429:
+            throw new RuntimeError("HUBSPOT_RATE_LIMITED", "HubSpot rate limit reached. Retry later.");
+        default:
+            if (typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599) {
+                throw new RuntimeError(`HUBSPOT_API_ERROR_${status}`, `HubSpot returned HTTP ${status}.`);
+            }
+            throw new RuntimeError(fallback, message);
+    }
 }
 
 export async function createContact(
@@ -109,14 +124,12 @@ export async function createContact(
     accessToken: string
 ): Promise<HubSpotContact> {
     const client = getClient(accessToken);
-    const props = { email, ...parseProperties(properties) };
+    const props = { ...parseProperties(properties), email };
     try {
-        // `any` on the request payload only: the SDK's create input type is
-        // version-specific; the response is validated with zod below.
-        const res = await client.crm.contacts.basicApi.create({ properties: props, associations: [] } as any);
+        const res = await client.crm.contacts.basicApi.create({ properties: props, associations: [] });
         return HubSpotContactSchema.parse(toPlainObject(res));
     } catch (error) {
-        throwHubSpotError(error, "ERROR_CREATING_HUBSPOT_CONTACT");
+        handleHubSpotError(error, "ERROR_CREATING_HUBSPOT_CONTACT");
     }
 }
 
@@ -128,10 +141,10 @@ export async function updateContact(
     const client = getClient(accessToken);
     const props = parseProperties(properties);
     try {
-        const res = await client.crm.contacts.basicApi.update(contactId, { properties: props } as any);
+        const res = await client.crm.contacts.basicApi.update(contactId, { properties: props });
         return HubSpotContactSchema.parse(toPlainObject(res));
     } catch (error) {
-        throwHubSpotError(error, "ERROR_UPDATING_HUBSPOT_CONTACT");
+        handleHubSpotError(error, "ERROR_UPDATING_HUBSPOT_CONTACT");
     }
 }
 
@@ -151,13 +164,12 @@ export async function getContactByEmail(
         if (!first) {
             throw new RuntimeError(
                 "HUBSPOT_CONTACT_NOT_FOUND",
-                `No HubSpot contact found with email ${email}.`
+                "No HubSpot contact matched the supplied email."
             );
         }
         return HubSpotContactSchema.parse(toPlainObject(first));
     } catch (error) {
-        if (error instanceof RuntimeError) throw error;
-        throwHubSpotError(error, "ERROR_SEARCHING_HUBSPOT_CONTACT");
+        handleHubSpotError(error, "ERROR_SEARCHING_HUBSPOT_CONTACT");
     }
 }
 
@@ -171,17 +183,17 @@ export async function createDeal(
 ): Promise<HubSpotDeal> {
     const client = getClient(accessToken);
     const props: Record<string, string> = {
+        ...parseProperties(properties),
         dealname: name,
         pipeline,
         dealstage: stage,
         ...(amount ? { amount } : {}),
-        ...parseProperties(properties),
     };
     try {
-        const res = await client.crm.deals.basicApi.create({ properties: props, associations: [] } as any);
+        const res = await client.crm.deals.basicApi.create({ properties: props, associations: [] });
         return HubSpotDealSchema.parse(toPlainObject(res));
     } catch (error) {
-        throwHubSpotError(error, "ERROR_CREATING_HUBSPOT_DEAL");
+        handleHubSpotError(error, "ERROR_CREATING_HUBSPOT_DEAL");
     }
 }
 
@@ -193,10 +205,10 @@ export async function updateDeal(
     const client = getClient(accessToken);
     const props = parseProperties(properties);
     try {
-        const res = await client.crm.deals.basicApi.update(dealId, { properties: props } as any);
+        const res = await client.crm.deals.basicApi.update(dealId, { properties: props });
         return HubSpotDealSchema.parse(toPlainObject(res));
     } catch (error) {
-        throwHubSpotError(error, "ERROR_UPDATING_HUBSPOT_DEAL");
+        handleHubSpotError(error, "ERROR_UPDATING_HUBSPOT_DEAL");
     }
 }
 
@@ -206,12 +218,12 @@ export async function createCompany(
     accessToken: string
 ): Promise<HubSpotCompany> {
     const client = getClient(accessToken);
-    const props = { name, ...parseProperties(properties) };
+    const props = { ...parseProperties(properties), name };
     try {
-        const res = await client.crm.companies.basicApi.create({ properties: props, associations: [] } as any);
+        const res = await client.crm.companies.basicApi.create({ properties: props, associations: [] });
         return HubSpotCompanySchema.parse(toPlainObject(res));
     } catch (error) {
-        throwHubSpotError(error, "ERROR_CREATING_HUBSPOT_COMPANY");
+        handleHubSpotError(error, "ERROR_CREATING_HUBSPOT_COMPANY");
     }
 }
 
@@ -228,24 +240,23 @@ export async function addNote(
 ): Promise<HubSpotNote> {
     const client = getClient(accessToken);
     const props: Record<string, string> = {
-        hs_note_body: body,
         hs_timestamp: new Date().toISOString(),
         ...parseProperties(properties),
+        hs_note_body: body,
     };
     let note: HubSpotNote;
     try {
-        const res = await client.crm.objects.notes.basicApi.create({ properties: props, associations: [] } as any);
+        const res = await client.crm.objects.notes.basicApi.create({ properties: props, associations: [] });
         note = HubSpotNoteSchema.parse(toPlainObject(res));
     } catch (error) {
-        throwHubSpotError(error, "ERROR_CREATING_HUBSPOT_NOTE");
+        handleHubSpotError(error, "ERROR_CREATING_HUBSPOT_NOTE");
     }
     try {
         await client.crm.associations.v4.basicApi.createDefault("notes", note.id, objectType, objectId);
-    } catch (error) {
-        throwHubSpotError(
-            error,
+    } catch {
+        throw new RuntimeError(
             "ERROR_ASSOCIATING_HUBSPOT_NOTE",
-            `Note ${note.id} was created but could not be attached to ${objectType} ${objectId}`
+            `Note ${note.id} was created but could not be attached. Check the target record and association permissions.`
         );
     }
     return note;
@@ -265,7 +276,7 @@ export async function associate(
         const parsed = HubSpotAssociationSchema.safeParse(associationType);
         if (!parsed.success) {
             throw new RuntimeError(
-                "INVALID_HUBSPOT_ASSOCIATION_TYPE",
+                "HUBSPOT_INVALID_ASSOCIATION_TYPE",
                 "The association type needs an associationCategory and a numeric associationTypeId."
             );
         }
@@ -293,7 +304,7 @@ export async function associate(
         }
         return true;
     } catch (error) {
-        throwHubSpotError(error, "ERROR_ASSOCIATING_HUBSPOT_OBJECTS");
+        handleHubSpotError(error, "ERROR_ASSOCIATING_HUBSPOT_OBJECTS");
     }
 }
 
@@ -314,14 +325,14 @@ export async function searchObjects(
         const parsed = HubSpotSearchFilterSchema.safeParse(filter);
         if (!parsed.success) {
             throw new RuntimeError(
-                "INVALID_HUBSPOT_SEARCH_FILTER",
-                "Every filter needs a propertyName and a valid operator (build them with hubspotCreateSearchFilter)."
+                "HUBSPOT_INVALID_SEARCH_FILTER",
+                "Check the filter property, operator and required comparison values."
             );
         }
         parsedFilters.push(parsed.data);
     }
     if (parsedFilters.length === 0 && !query) {
-        throw new RuntimeError("INVALID_HUBSPOT_SEARCH_FILTER", "Provide at least one filter or a query.");
+        throw new RuntimeError("HUBSPOT_INVALID_SEARCH_FILTER", "Provide at least one filter or a query.");
     }
     const searchRequest: any = {
         filterGroups: parsedFilters.length ? [{ filters: parsedFilters }] : [],
@@ -336,10 +347,10 @@ export async function searchObjects(
         const res = await client.crm.objects.searchApi.doSearch(objectType, searchRequest);
         return HubSpotSearchResultSchema.parse({
             total: res.total ?? res.results?.length ?? 0,
-            results: (res.results ?? []).map((r: any) => toPlainObject(r)),
+            results: (res.results ?? []).map(toPlainObject),
         });
     } catch (error) {
-        throwHubSpotError(error, "ERROR_SEARCHING_HUBSPOT_OBJECTS");
+        handleHubSpotError(error, "ERROR_SEARCHING_HUBSPOT_OBJECTS");
     }
 }
 
@@ -397,7 +408,7 @@ export function verifyWebhookSignature(
         const timestamp = headerValue(headers, "x-hubspot-request-timestamp");
         if (!timestamp || !requestUrl) {
             throw new RuntimeError(
-                "INVALID_HUBSPOT_SIGNATURE_INPUT",
+                "HUBSPOT_INVALID_SIGNATURE_INPUT",
                 "v3 signatures need the X-HubSpot-Request-Timestamp header and the request URL."
             );
         }
@@ -416,7 +427,7 @@ export function verifyWebhookSignature(
         source = clientSecret + body;
     } else if (version === "v2") {
         if (!requestUrl) {
-            throw new RuntimeError("INVALID_HUBSPOT_SIGNATURE_INPUT", "v2 signatures need the request URL.");
+            throw new RuntimeError("HUBSPOT_INVALID_SIGNATURE_INPUT", "v2 signatures need the request URL.");
         }
         source = clientSecret + httpMethod + requestUrl + body;
     } else {

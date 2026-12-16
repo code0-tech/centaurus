@@ -1,8 +1,8 @@
 import {
     Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
-import { createCompany, PropertiesInput } from "../helpers.js";
+import { handleHubSpotError, createCompany, PropertiesInput } from "../helpers.js";
 import { HubSpotCompany } from "../data_types/hubspotCompany.js";
 
 @Identifier("hubspotCreateCompany")
@@ -20,8 +20,7 @@ export class HubSpotCreateCompanyFunction {
         try {
             return await createCompany(Name, Properties, AccessToken);
         } catch (error) {
-            if (error instanceof RuntimeError) throw error;
-            throw new RuntimeError("ERROR_CREATING_HUBSPOT_COMPANY", error instanceof Error ? error.message : "unknown error");
+            handleHubSpotError(error, "ERROR_CREATING_HUBSPOT_COMPANY");
         }
     }
 }

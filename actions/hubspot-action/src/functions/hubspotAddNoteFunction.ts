@@ -1,8 +1,8 @@
 import {
     Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
-import { addNote, PropertiesInput } from "../helpers.js";
+import { handleHubSpotError, addNote, PropertiesInput } from "../helpers.js";
 import { HubSpotNote } from "../data_types/hubspotNote.js";
 
 @Identifier("hubspotAddNote")
@@ -22,8 +22,7 @@ export class HubSpotAddNoteFunction {
         try {
             return await addNote(ObjectType, ObjectId, Body, Properties, AccessToken);
         } catch (error) {
-            if (error instanceof RuntimeError) throw error;
-            throw new RuntimeError("ERROR_CREATING_HUBSPOT_NOTE", error instanceof Error ? error.message : "unknown error");
+            handleHubSpotError(error, "ERROR_CREATING_HUBSPOT_NOTE");
         }
     }
 }

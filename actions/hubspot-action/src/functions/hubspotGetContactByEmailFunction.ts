@@ -1,8 +1,8 @@
 import {
     Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
-import { getContactByEmail } from "../helpers.js";
+import { handleHubSpotError, getContactByEmail } from "../helpers.js";
 import { HubSpotContact } from "../data_types/hubspotContact.js";
 
 @Identifier("hubspotGetContactByEmail")
@@ -19,8 +19,7 @@ export class HubSpotGetContactByEmailFunction {
         try {
             return await getContactByEmail(Email, AccessToken);
         } catch (error) {
-            if (error instanceof RuntimeError) throw error;
-            throw new RuntimeError("ERROR_SEARCHING_HUBSPOT_CONTACT", error instanceof Error ? error.message : "unknown error");
+            handleHubSpotError(error, "ERROR_SEARCHING_HUBSPOT_CONTACT");
         }
     }
 }

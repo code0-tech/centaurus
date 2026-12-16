@@ -1,6 +1,7 @@
+import { handleHubSpotError } from "../../helpers.js";
 import {
     Description, DisplayIcon, DisplayMessage, Documentation,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
 import {
     HUBSPOT_FILTER_OPERATORS, HubSpotSearchFilter, HubSpotSearchFilterSchema,
@@ -20,25 +21,18 @@ import {
 @Parameter({ runtimeName: "HighValue", name: [{ code: "en-US", content: "High value" }], description: [{ code: "en-US", content: "The upper bound for BETWEEN." }], optional: true })
 export class HubSpotCreateSearchFilterFunction {
     run(_context: unknown, PropertyName: string, Operator: string, Value?: string, Values?: string[], HighValue?: string): HubSpotSearchFilter {
-        const operator = (Operator ?? "").toUpperCase();
-        if (!(HUBSPOT_FILTER_OPERATORS as readonly string[]).includes(operator)) {
-            throw new RuntimeError(
-                "INVALID_HUBSPOT_SEARCH_FILTER",
-                `Unknown operator "${Operator}". Use one of: ${HUBSPOT_FILTER_OPERATORS.join(", ")}.`
+        try {
+            return HubSpotSearchFilterSchema.parse({
+                propertyName: PropertyName,
+                operator: Operator?.toUpperCase(),
+                ...(Value != null ? { value: Value } : {}),
+                ...(Values?.length ? { values: Values } : {}),
+                ...(HighValue != null ? { highValue: HighValue } : {}),
+            });
+        } catch (error) {
+            handleHubSpotError(error, "HUBSPOT_INVALID_SEARCH_FILTER",
+                "Check the property and operator. Use values for IN or NOT_IN, value and highValue for BETWEEN, and value for other comparisons."
             );
         }
-        if (["IN", "NOT_IN"].includes(operator) && !(Values && Values.length)) {
-            throw new RuntimeError("INVALID_HUBSPOT_SEARCH_FILTER", `${operator} needs at least one entry in Values.`);
-        }
-        if (operator === "BETWEEN" && (Value === undefined || HighValue === undefined)) {
-            throw new RuntimeError("INVALID_HUBSPOT_SEARCH_FILTER", "BETWEEN needs Value and HighValue.");
-        }
-        return HubSpotSearchFilterSchema.parse({
-            propertyName: PropertyName,
-            operator,
-            ...(Value !== undefined && Value !== null ? { value: String(Value) } : {}),
-            ...(Values && Values.length ? { values: Values.map(String) } : {}),
-            ...(HighValue !== undefined && HighValue !== null ? { highValue: String(HighValue) } : {}),
-        });
     }
 }

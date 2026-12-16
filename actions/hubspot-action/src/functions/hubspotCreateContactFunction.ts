@@ -1,8 +1,8 @@
 import {
     Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
-import { createContact, PropertiesInput } from "../helpers.js";
+import { handleHubSpotError, createContact, PropertiesInput } from "../helpers.js";
 import { HubSpotContact } from "../data_types/hubspotContact.js";
 
 @Identifier("hubspotCreateContact")
@@ -20,8 +20,7 @@ export class HubSpotCreateContactFunction {
         try {
             return await createContact(Email, Properties, AccessToken);
         } catch (error) {
-            if (error instanceof RuntimeError) throw error;
-            throw new RuntimeError("ERROR_CREATING_HUBSPOT_CONTACT", error instanceof Error ? error.message : "unknown error");
+            handleHubSpotError(error, "ERROR_CREATING_HUBSPOT_CONTACT");
         }
     }
 }

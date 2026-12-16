@@ -1,6 +1,7 @@
+import { handleHubSpotError } from "../../helpers.js";
 import {
     Description, DisplayIcon, DisplayMessage, Documentation,
-    Identifier, Name, Parameter, RuntimeError, Signature,
+    Identifier, Name, Parameter, Signature,
 } from "@code0-tech/hercules";
 import { HubSpotAssociation, HubSpotAssociationSchema } from "../../data_types/hubspotAssociation.js";
 
@@ -15,16 +16,15 @@ import { HubSpotAssociation, HubSpotAssociationSchema } from "../../data_types/h
 @Parameter({ runtimeName: "AssociationCategory", name: [{ code: "en-US", content: "Category" }], description: [{ code: "en-US", content: "HUBSPOT_DEFINED (default), USER_DEFINED or INTEGRATOR_DEFINED." }], optional: true })
 export class HubSpotCreateAssociationTypeFunction {
     run(_context: unknown, AssociationTypeId: number, AssociationCategory?: string): HubSpotAssociation {
-        const parsed = HubSpotAssociationSchema.safeParse({
-            associationCategory: (AssociationCategory || "HUBSPOT_DEFINED").toUpperCase(),
-            associationTypeId: Number(AssociationTypeId),
-        });
-        if (!parsed.success || !Number.isInteger(parsed.data.associationTypeId)) {
-            throw new RuntimeError(
-                "INVALID_HUBSPOT_ASSOCIATION_TYPE",
-                "Use an integer association type id and a category of HUBSPOT_DEFINED, USER_DEFINED or INTEGRATOR_DEFINED."
+        try {
+            return HubSpotAssociationSchema.parse({
+                associationCategory: (AssociationCategory || "HUBSPOT_DEFINED").toUpperCase(),
+                associationTypeId: AssociationTypeId,
+            });
+        } catch (error) {
+            handleHubSpotError(error, "HUBSPOT_INVALID_ASSOCIATION_TYPE",
+                "Use a positive integer type ID and a category of HUBSPOT_DEFINED, USER_DEFINED or INTEGRATOR_DEFINED."
             );
         }
-        return parsed.data;
     }
 }
