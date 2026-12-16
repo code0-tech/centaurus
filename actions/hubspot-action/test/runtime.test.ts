@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { readFileSync } from "node:fs";
 import { Action } from "@code0-tech/hercules";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -13,7 +14,7 @@ describe("Aquila connection", () => {
     it("uses the documented environment and reconnects once after clean EOF and rejection", async () => {
         vi.useFakeTimers();
         vi.stubEnv("HERCULES_ACTION_ID", "hubspot-review");
-        vi.stubEnv("HERCULES_SDK_VERSION", "1.2.3");
+        vi.stubEnv("HERCULES_SDK_VERSION", "1.9.42");
         vi.stubEnv("HERCULES_AQUILA_URL", "localhost:35444");
         vi.stubEnv("HERCULES_AUTH_TOKEN", "local-test");
         vi.stubEnv("HERCULES_EXPORT", "0");
@@ -23,7 +24,7 @@ describe("Aquila connection", () => {
             .mockImplementation(() => new Promise(() => {}));
         const { action } = await import("../src/index.js");
         expect(action.identifier).toBe("hubspot-review");
-        expect(action.version).toBe("1.2.3");
+        expect(action.version).toBe("1.9.42");
         expect(connect).toHaveBeenCalledWith("local-test", "localhost:35444");
         await vi.advanceTimersByTimeAsync(5000);
         expect(connect).toHaveBeenCalledTimes(2);
@@ -31,6 +32,15 @@ describe("Aquila connection", () => {
         expect(connect).toHaveBeenCalledTimes(3);
         await vi.advanceTimersByTimeAsync(5000);
         expect(connect).toHaveBeenCalledTimes(3);
+    });
+
+    it("advertises the locked Hercules version by default", async () => {
+        vi.stubEnv("HERCULES_EXPORT", "1");
+        vi.stubEnv("HERCULES_SDK_VERSION", undefined);
+        vi.stubEnv("VERSION", undefined);
+        const { action } = await import("../src/index.js");
+        const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"));
+        expect(action.version).toBe(lock.packages["node_modules/@code0-tech/hercules"].version);
     });
 
     it("exports all webhook routes with sender verification and a concrete body schema", async () => {

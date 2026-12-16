@@ -39,7 +39,7 @@ import { HubSpotCreateAssociationTypeFunction } from "./functions/utils/hubspotC
 const aquilaUrl = process.env.HERCULES_AQUILA_URL ?? process.env.AQUILA_URL ?? "localhost:50051"
 const action = new Action(
     process.env.HERCULES_ACTION_ID ?? process.env.ACTION_ID ?? "hubspot-action",
-    process.env.HERCULES_SDK_VERSION ?? process.env.VERSION ?? "0.0.0",
+    process.env.HERCULES_SDK_VERSION ?? process.env.VERSION ?? "1.9.0",
     aquilaUrl,
     "code0-tech",
     "simple:hubspot",

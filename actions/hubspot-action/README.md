@@ -9,7 +9,8 @@ Create, update, search and link HubSpot CRM records, add notes and react to sign
 2. Give each CRM node its own `accessToken` from a flow secret. The search
    filter and association builders run locally without credentials.
 3. For webhooks, deploy the matching `rest-action` with HubSpot authentication
-   support. Choose an event below and set the route. Under **HubSpot webhook
+   support. Both actions use Hercules 1.9.x.
+   Choose an event below and set the route. Under **HubSpot webhook
    credentials**, set `clientSecret` to the sending app's secret and
    `requestUrl` to the exact public URL including the query string.
    The path and query must reach the REST action unchanged.
@@ -44,7 +45,7 @@ the parsed payload returns false.
 | `HERCULES_AQUILA_URL` | `localhost:50051` | Aquila gRPC address |
 | `HERCULES_AUTH_TOKEN` | Empty | Action authentication |
 | `HERCULES_ACTION_ID` | `hubspot-action` | Module identifier |
-| `HERCULES_SDK_VERSION` | `0.0.0` | Advertised version |
+| `HERCULES_SDK_VERSION` | `1.9.0` | SDK version advertised to Aquila |
 
 The legacy variables `AQUILA_URL`, `AUTH_TOKEN`, `ACTION_ID` and `VERSION`
 are fallbacks. Keep HubSpot credentials in the flow.
