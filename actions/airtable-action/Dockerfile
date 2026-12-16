@@ -10,7 +10,8 @@ RUN corepack enable npm
 
 RUN npm ci
 
-COPY . .
+COPY tsconfig.json vite.config.ts ./
+COPY src ./src
 
 RUN npm run build
 
