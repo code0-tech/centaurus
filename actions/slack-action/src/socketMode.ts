@@ -1,23 +1,29 @@
 import { Action, CodeZeroEvent, PlainValue } from "@code0-tech/hercules";
 import type { ActionFlow } from "@code0-tech/tucana/aquila";
 import { toAllowedValue } from "@code0-tech/tucana/helpers";
-import { SocketModeClient } from "@slack/socket-mode";
+import { SocketModeClient, UnrecoverableSocketModeStartError } from "@slack/socket-mode";
+import { WebAPIPlatformError } from "@slack/web-api";
+import type { SlackRelay, SlackSubscription } from "./relay.js";
 import { fromSlackTs, fromUnixSeconds, normalizeMessageTs, withoutUndefined } from "./helpers.js";
 
 export { normalizeMessageTs };
 
-/** A single delivery as emitted by `SocketModeClient` on `slack_event`. */
-export interface SlackSocketDelivery {
-    ack: (response?: Record<string, unknown>) => Promise<void>;
+export interface SlackEvent {
+    envelope_id?: string;
     type: string;
     // Slack payloads are open-ended JSON; routeDelivery only reads a few fields.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     body: any;
 }
 
+export interface SlackSocketDelivery extends SlackEvent {
+    ack: (response?: Record<string, unknown>) => Promise<void>;
+}
+
 /** The part of `SocketModeClient` the manager uses, so tests can fake it. */
 export interface SlackSocketClient {
     on(event: "slack_event", listener: (delivery: SlackSocketDelivery) => void): unknown;
+    once(event: "disconnected", listener: () => void): unknown;
     start(): Promise<unknown>;
     disconnect(): Promise<void>;
 }
@@ -69,10 +75,9 @@ export function routeDelivery(type: string, body: SlackSocketDelivery["body"]): 
     const event = body?.event;
     switch (event?.type) {
         case "message":
-            // Skip edits, deletions and join notices (they carry a subtype) and bot
-            // messages; the latter also stops a flow that posts into the channel
-            // from triggering itself over and over.
-            if (event.subtype || event.bot_id) {
+            // /me and broadcast replies are new user messages. Skip system
+            // subtypes and bots, including messages posted by this action.
+            if (event.bot_id || (event.subtype && !["me_message", "thread_broadcast"].includes(event.subtype))) {
                 return undefined;
             }
             return { flowType: "SlackMessagePosted", channel: event.channel };
@@ -134,12 +139,6 @@ export function channelFilter(flow: ActionFlow): string | undefined {
     return textSetting(flow, "channelId");
 }
 
-/** The optional `messageId` setting of a flow, normalized, or `undefined` for "every message". */
-export function messageFilter(flow: ActionFlow): string | undefined {
-    const value = textSetting(flow, "messageId");
-    return value === undefined ? undefined : normalizeMessageTs(value);
-}
-
 /** The optional `command` setting of a flow, normalized, or `undefined` for "every command". */
 export function commandFilter(flow: ActionFlow): string | undefined {
     const value = textSetting(flow, "command");
@@ -156,37 +155,47 @@ export function matchesFilters(flow: ActionFlow, route: SlackDeliveryRoute): boo
     if (command && command !== route.command) {
         return false;
     }
-    const messageTs = messageFilter(flow);
-    return !messageTs || messageTs === route.messageTs;
+    const message = textSetting(flow, "messageId");
+    if (!message) return true;
+    // A Slack ts is unique only within its channel. Both filters must agree.
+    const linkedChannel = /\/archives\/([^/?#]+)\/p\d+/.exec(message)?.[1];
+    return (!linkedChannel || linkedChannel === route.channel) && normalizeMessageTs(message) === route.messageTs;
 }
 
-/**
- * Receives Slack events over Socket Mode and fires the matching flows.
- *
- * Every trigger flow names the Slack app it listens with in its `appToken`
- * setting, so one WebSocket connection is kept per app token in use. The
- * connections follow the flows Aquila sends: they are opened and closed
- * whenever a flow changes. Because the action dials out to Slack, no public
- * URL, URL verification challenge or request signature check is needed.
- */
+interface Connection {
+    client?: SlackSocketClient;
+    retry?: ReturnType<typeof setTimeout>;
+    relay?: SlackSubscription;
+}
+
+const AUTH_ERRORS = new Set<string>([...Object.values(UnrecoverableSocketModeStartError), "token_revoked", "token_expired"]);
+const RETRY_WINDOW_MS = 10 * 60_000;
+const MAX_RECENT_DISPATCHES = 20_000;
+
+/** Owns one Socket Mode client per app token in this replica's current flows. */
 export class SlackSocketManager {
-    private readonly connections = new Map<string, SlackSocketClient>();
+    private readonly connections = new Map<string, Connection>();
+    private readonly dispatched = new Map<string, number>();
     private started = false;
+    private relay?: SlackRelay;
 
     constructor(
         private readonly action: Action,
         private readonly createClient: (appToken: string) => SlackSocketClient = (appToken) =>
-            new SocketModeClient({ appToken }),
+            new SocketModeClient({
+                appToken,
+                // Handle every reconnect here so a rejected refresh stays local to the token.
+                autoReconnectEnabled: false,
+                clientOptions: { retryConfig: { retries: 0 }, timeout: 15_000 },
+            }),
         private readonly reportError: (message: string, error?: unknown) => void = (message, error) =>
             console.error(`Slack Socket Mode: ${message}`, error instanceof Error ? error.message : (error ?? ""))
     ) {}
 
-    start(): void {
-        if (this.started) {
-            return;
-        }
+    start(relay?: SlackRelay): void {
+        if (this.started) return;
         this.started = true;
-        this.action.on(CodeZeroEvent.connected, this.sync);
+        this.relay = relay;
         this.action.on(CodeZeroEvent.flowUpdated, this.sync);
         this.action.on(CodeZeroEvent.flowDeleted, this.sync);
         this.sync();
@@ -194,78 +203,110 @@ export class SlackSocketManager {
 
     async stop(): Promise<void> {
         this.started = false;
-        this.action.off(CodeZeroEvent.connected, this.sync);
         this.action.off(CodeZeroEvent.flowUpdated, this.sync);
         this.action.off(CodeZeroEvent.flowDeleted, this.sync);
-        const clients = [...this.connections.values()];
+        const connections = [...this.connections.values()];
         this.connections.clear();
-        await Promise.all(clients.map((client) => client.disconnect().catch(() => undefined)));
+        await Promise.all(connections.map((connection) => this.close(connection)));
     }
 
-    /** Opens and closes connections to match the app tokens the trigger flows use. */
+    private async close(connection: Connection): Promise<void> {
+        clearTimeout(connection.retry);
+        connection.relay?.close();
+        await connection.client?.disconnect().catch((error) => this.reportError("disconnect failed.", error));
+    }
+
     readonly sync = (): void => {
+        if (!this.started) return;
         const wanted = new Set<string>();
         for (const flow of this.action.flows.values()) {
-            if (!EVENT_IDENTIFIERS.has(flow.type)) {
-                continue;
-            }
-            const appToken = appTokenOf(flow);
-            if (appToken) {
-                wanted.add(appToken);
-            } else {
-                this.reportError(`flow ${flow.flowId} has no Slack app token; it will not trigger.`);
+            if (!EVENT_IDENTIFIERS.has(flow.type)) continue;
+            const token = appTokenOf(flow);
+            if (token) wanted.add(token);
+            else this.reportError(`flow ${flow.flowId} has no Slack app token and will not trigger.`);
+        }
+
+        for (const [token, connection] of this.connections) {
+            if (!wanted.has(token)) {
+                this.connections.delete(token);
+                void this.close(connection);
             }
         }
 
-        for (const [appToken, client] of this.connections) {
-            if (!wanted.has(appToken)) {
-                this.connections.delete(appToken);
-                void client.disconnect().catch(() => undefined);
-            }
-        }
-
-        for (const appToken of wanted) {
-            if (this.connections.has(appToken)) {
-                continue;
-            }
-            const client = this.createClient(appToken);
-            client.on("slack_event", (delivery) => void this.handle(appToken, delivery));
-            this.connections.set(appToken, client);
-            client.start().catch((error) => {
-                this.reportError("could not connect; check the Slack app token of the trigger.", error);
-                // Forget the failed connection so the next flow update retries.
-                if (this.connections.get(appToken) === client) {
-                    this.connections.delete(appToken);
-                }
+        for (const token of wanted) {
+            if (this.connections.has(token)) continue;
+            const connection: Connection = {};
+            connection.relay = this.relay?.(token, (event) => {
+                if (this.connections.get(token) === connection) this.dispatch(token, event);
             });
+            this.connections.set(token, connection);
+            this.open(token, connection);
         }
     };
 
-    /** Acknowledges a delivery and fires every flow listening with this app token that it matches. */
-    async handle(appToken: string, { ack, type, body }: SlackSocketDelivery): Promise<void> {
-        // Acknowledge right away: Slack redelivers anything not acknowledged within
-        // three seconds, while a flow may run much longer.
+    private open(token: string, connection: Connection, delay = 1_000): void {
+        const client = this.createClient(token);
+        connection.client = client;
+        const current = () => this.connections.get(token) === connection && connection.client === client;
+        const retry = (error?: unknown) => {
+            if (!current()) return;
+            connection.client = undefined;
+            if (error) this.reportError("could not connect to Slack.", error);
+            if (error instanceof WebAPIPlatformError && AUTH_ERRORS.has(error.data.error)) return;
+            connection.retry = setTimeout(() => {
+                if (this.connections.get(token) === connection) this.open(token, connection, Math.min(delay * 2, 60_000));
+            }, delay);
+        };
+        client.on("slack_event", (event) => {
+            if (current()) void this.handle(token, event).catch((error) => this.reportError("delivery failed.", error));
+        });
+        client.once("disconnected", () => retry());
+        client.start().then(() => {
+            if (!current()) return client.disconnect();
+            delay = 1_000;
+        }).catch(retry);
+    }
+
+    /** Hand off before acknowledging, without waiting for long-running flow results. */
+    async handle(token: string, { ack, type, body, envelope_id }: SlackSocketDelivery): Promise<void> {
+        const relay = this.connections.get(token)?.relay;
+        const event = { type, body, envelope_id };
+        if (relay && routeDelivery(type, body)) {
+            await relay.publish(event);
+        } else {
+            this.dispatch(token, event);
+        }
         if (ACKNOWLEDGED_TYPES.has(type)) {
             await ack().catch((error) => this.reportError("could not acknowledge a delivery.", error));
         }
+    }
 
+    private dispatch(token: string, { type, body, envelope_id }: SlackEvent): void {
         const route = routeDelivery(type, body);
-        if (!route) {
-            return;
-        }
+        if (!route) return;
 
+        const id = (type === "events_api" ? body?.event_id : body?.trigger_id) ?? envelope_id;
         let payload: PlainValue | undefined;
         for (const flow of this.action.flows.values()) {
-            if (flow.type !== route.flowType || appTokenOf(flow) !== appToken) {
-                continue;
-            }
-            if (!matchesFilters(flow, route)) {
-                continue;
-            }
+            if (flow.type !== route.flowType || appTokenOf(flow) !== token || !matchesFilters(flow, route)) continue;
+            if (this.isRetry(flow.flowId, id)) continue;
             payload ??= toFlowPayload(type, body);
-            this.action
-                .fire(flow.flowId, payload)
-                .catch((error) => this.reportError(`flow ${flow.flowId} failed.`, error));
+            this.action.fire(flow.flowId, payload).catch((error) => this.reportError(`flow ${flow.flowId} failed.`, error));
         }
+    }
+
+    /** Slack event IDs are globally unique. A retry must still reach other matching flows. */
+    private isRetry(flowId: bigint, id?: string): boolean {
+        if (!id) return false;
+        const key = `${flowId}:${id}`;
+        const now = Date.now();
+        if ((this.dispatched.get(key) ?? 0) > now) return true;
+        // Entries expire in insertion order. Bound memory even during an event burst.
+        for (const [oldest, expiry] of this.dispatched) {
+            if (expiry > now && this.dispatched.size < MAX_RECENT_DISPATCHES) break;
+            this.dispatched.delete(oldest);
+        }
+        this.dispatched.set(key, now + RETRY_WINDOW_MS);
+        return false;
     }
 }

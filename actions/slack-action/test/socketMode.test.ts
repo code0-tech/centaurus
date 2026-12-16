@@ -3,7 +3,8 @@ import { EventEmitter } from "node:events";
 import { Action, CodeZeroEvent } from "@code0-tech/hercules";
 import type { ActionFlow } from "@code0-tech/tucana/aquila";
 import { constructValue } from "@code0-tech/tucana/helpers";
-import { describe, expect, it, vi } from "vitest";
+import { WebAPIPlatformError } from "@slack/web-api";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     matchesFilters,
     normalizeCommand,
@@ -51,18 +52,14 @@ function fakeAction(flows: ActionFlow[] = []) {
 }
 
 /** A fake SocketModeClient that records its token and lets tests push deliveries. */
-function fakeClients() {
-    const created: { appToken: string; client: SlackSocketClient; deliver: (delivery: SlackSocketDelivery) => void }[] = [];
+function fakeClients(start = async (_token: string): Promise<unknown> => undefined) {
+    const created: { appToken: string; client: EventEmitter & SlackSocketClient; deliver: (delivery: SlackSocketDelivery) => void }[] = [];
     const createClient = (appToken: string) => {
-        let listener: ((delivery: SlackSocketDelivery) => void) | undefined;
-        const client: SlackSocketClient = {
-            on: (_event, handler) => {
-                listener = handler;
-            },
-            start: vi.fn(async () => undefined),
+        const client = Object.assign(new EventEmitter(), {
+            start: vi.fn(() => start(appToken)),
             disconnect: vi.fn(async () => undefined),
-        };
-        created.push({ appToken, client, deliver: (delivery) => listener?.(delivery) });
+        });
+        created.push({ appToken, client, deliver: (delivery) => client.emit("slack_event", delivery) });
         return client;
     };
     return { created, createClient };
@@ -102,7 +99,13 @@ describe("routeDelivery", () => {
         });
     });
 
-    it("skips bot messages, message subtypes and unknown deliveries", () => {
+    it.each(["me_message", "thread_broadcast"])("routes human %s messages but skips bots", (subtype) => {
+        const event = { type: "message", channel: "C1", user: "U1", subtype };
+        expect(routeDelivery("events_api", { event })).toEqual({ flowType: "SlackMessagePosted", channel: "C1" });
+        expect(routeDelivery("events_api", { event: { ...event, bot_id: "B1" } })).toBeUndefined();
+    });
+
+    it("skips bot messages, system events and unknown deliveries", () => {
         expect(routeDelivery("events_api", { event: { type: "message", channel: "C1", bot_id: "B1" } })).toBeUndefined();
         expect(routeDelivery("events_api", { event: { type: "message", channel: "C1", subtype: "message_changed" } })).toBeUndefined();
         expect(routeDelivery("events_api", { event: { type: "team_join" } })).toBeUndefined();
@@ -155,6 +158,113 @@ describe("toFlowPayload", () => {
 });
 
 describe("SlackSocketManager", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("closes a pending client even if the same token has already been reused", async () => {
+        const action = fakeAction([flow(1, "xapp-one", "SlackMessagePosted")]);
+        let finish!: () => void;
+        const starting = new Promise<void>((resolve) => { finish = resolve; });
+        const { created, createClient } = fakeClients(() => starting);
+        const manager = new SlackSocketManager(action, createClient);
+        manager.start();
+
+        action.flows.clear();
+        action.emit(CodeZeroEvent.flowDeleted, 1n);
+        action.flows.set(2n, flow(2, "xapp-one", "SlackMessagePosted"));
+        action.emit(CodeZeroEvent.flowUpdated, action.flows.get(2n));
+        finish();
+        await starting;
+
+        expect(created[0].client.disconnect).toHaveBeenCalledTimes(2);
+        expect(created[1].client.disconnect).not.toHaveBeenCalled();
+        const delivery = eventsApi({ type: "message" });
+        created[0].deliver(delivery);
+        expect(delivery.ack).not.toHaveBeenCalled();
+        expect(action.fire).not.toHaveBeenCalled();
+        await manager.stop();
+    });
+
+    it("isolates a rejected refresh from healthy apps and stops retrying revoked tokens", async () => {
+        vi.useFakeTimers();
+        const action = fakeAction([flow(1, "xapp-old", "SlackMessagePosted"), flow(2, "xapp-ok", "SlackMessagePosted")]);
+        let revoked = false;
+        const { created, createClient } = fakeClients(async (token) => {
+            if (revoked && token === "xapp-old") throw new WebAPIPlatformError({ ok: false, error: "invalid_auth" });
+        });
+        const manager = new SlackSocketManager(action, createClient, vi.fn());
+        manager.start();
+        await vi.advanceTimersByTimeAsync(0);
+        revoked = true;
+        created[0].client.emit("disconnected");
+        await vi.advanceTimersByTimeAsync(90_000);
+
+        expect(created.map(({ appToken }) => appToken)).toEqual(["xapp-old", "xapp-ok", "xapp-old"]);
+        created[1].deliver(eventsApi({ type: "message" }));
+        expect(action.fire).toHaveBeenCalledWith(2n, expect.anything());
+        await manager.stop();
+    });
+
+    it("backs off on transient failures and cancels retries when the last flow disappears", async () => {
+        vi.useFakeTimers();
+        const action = fakeAction([flow(1, "xapp-one", "SlackMessagePosted")]);
+        const { created, createClient } = fakeClients(async () => { throw new Error("offline"); });
+        const manager = new SlackSocketManager(action, createClient, vi.fn());
+        manager.start();
+        await vi.advanceTimersByTimeAsync(2_999);
+        expect(created).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(created).toHaveLength(3);
+        action.flows.clear();
+        action.emit(CodeZeroEvent.flowDeleted, 1n);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(created).toHaveLength(3);
+        await manager.stop();
+    });
+
+    it("acknowledges retries but only dispatches each event once per flow until expiry", async () => {
+        vi.useFakeTimers();
+        const action = fakeAction([flow(1, "xapp-one", "SlackMessagePosted")]);
+        const manager = new SlackSocketManager(action, fakeClients().createClient);
+        const delivery = eventsApi({ type: "message" });
+        const body = { ...delivery.body, event_id: "EvSame" };
+        await manager.handle("xapp-one", { ...delivery, body, envelope_id: "first" });
+        action.flows.set(2n, flow(2, "xapp-one", "SlackMessagePosted"));
+        await manager.handle("xapp-one", { ...delivery, body, envelope_id: "retry" });
+        expect(delivery.ack).toHaveBeenCalledTimes(2);
+        expect(action.fire.mock.calls.map(([id]) => id)).toEqual([1n, 2n]);
+
+        vi.advanceTimersByTime(600_001);
+        await manager.handle("xapp-one", { ...delivery, body });
+        expect(action.fire.mock.calls.map(([id]) => id)).toEqual([1n, 2n, 1n, 2n]);
+    });
+
+    it("distinguishes a new slash command from a retry of the same trigger", async () => {
+        const action = fakeAction([flow(1, "xapp-one", "SlackSlashCommand")]);
+        const manager = new SlackSocketManager(action, fakeClients().createClient);
+        const ack = vi.fn(async () => undefined);
+        for (const trigger_id of ["first", "first", "second"]) {
+            await manager.handle("xapp-one", { type: "slash_commands", ack, body: { command: "/deploy", trigger_id } });
+        }
+        expect(ack).toHaveBeenCalledTimes(3);
+        expect(action.fire).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves a delivery unacknowledged when the relay fails", async () => {
+        const action = fakeAction([flow(1, "xapp-one", "SlackMessagePosted")]);
+        const manager = new SlackSocketManager(action, fakeClients().createClient);
+        const close = vi.fn();
+        manager.start(() => ({ publish: async () => { throw new Error("offline"); }, close }));
+        const delivery = eventsApi({ type: "message" });
+
+        await expect(manager.handle("xapp-one", delivery)).rejects.toThrow("offline");
+        expect(delivery.ack).not.toHaveBeenCalled();
+        expect(action.fire).not.toHaveBeenCalled();
+        await manager.stop();
+        expect(close).toHaveBeenCalledOnce();
+    });
+
     it("opens one connection per app token the trigger flows use", () => {
         const action = fakeAction([
             flow(1, "xapp-one", "SlackMessagePosted"),
@@ -222,6 +332,16 @@ describe("SlackSocketManager", () => {
         await manager.handle("xapp-one", delivery);
 
         expect(action.fire.mock.calls.map(([flowId]) => flowId)).toEqual([10n, 11n, 12n]);
+    });
+
+    it("scopes a reaction permalink to its channel even without a separate filter", () => {
+        const link = "https://team.slack.com/archives/C1/p1712345678123456?thread_ts=1700000000.000100";
+        const route = { flowType: "SlackReactionAdded", channel: "C2", messageTs: "1712345678.123456" };
+        const linked = flow(1, "xapp", route.flowType, undefined, link);
+        expect(matchesFilters(linked, route)).toBe(false);
+        expect(matchesFilters(linked, { ...route, channel: "C1" })).toBe(true);
+        expect(matchesFilters(flow(2, "xapp", route.flowType, "C2", link), route)).toBe(false);
+        expect(matchesFilters(flow(3, "xapp", route.flowType, undefined, route.messageTs), route)).toBe(true);
     });
 
     it("still acknowledges deliveries no flow is interested in", async () => {

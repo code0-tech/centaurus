@@ -8,20 +8,27 @@
         "dev": "tsx watch src/index.ts",
         "typecheck": "tsc --noEmit",
         "build": "vite build",
+        "pretest": "npm run build",
         "test": "vitest run",
         "start": "node dist/index.js"
     },
     "dependencies": {
         "@code0-tech/hercules": "^1.9.0",
         "@code0-tech/tucana": "^0.0.86",
-        "@slack/socket-mode": "^2.0.7",
-        "@slack/web-api": "^8.5.0"
+        "@nats-io/transport-node": "^3.5.0",
+        "@slack/socket-mode": "^3.2.0",
+        "@slack/web-api": "^8.5.0",
+        "undici": "^8.14.1"
     },
     "devDependencies": {
+        "@grpc/grpc-js": "^1.14.7",
+        "@protobuf-ts/grpc-backend": "^2.11.1",
         "@types/node": "^22.0.0",
+        "@types/ws": "^8.18.2",
         "tsx": "^4.0.0",
         "typescript": "^5.9.3",
         "vite": "^8.0.3",
-        "vitest": "^4.1.10"
+        "vitest": "^4.1.10",
+        "ws": "^8.23.2"
     }
 }

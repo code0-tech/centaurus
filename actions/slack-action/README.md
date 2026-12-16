@@ -58,18 +58,21 @@ title (or text) is used as the notification text.
 `slackSendDirectMessage` and `slackInviteToChannel` accept the user as an email
 address (looked up via `users.lookupByEmail`, needs `users:read.email`), a user ID
 (`U0123456789`) or a mention as it appears in message text (`<@U0123456789>`).
-Slack has no API to look a user up by display name, and display names are not
-unique, so names are not accepted.
+Each call takes exactly one member. The action rejects display names and
+recipient lists before opening a conversation or inviting anyone.
 
 ## Events
 
-The action receives Slack events over
-[Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode): it opens
-one WebSocket connection to Slack per `appToken` the trigger flows use (from their
-`appToken` setting) and fires the matching flows itself. There is no Request URL to expose, no URL verification
-challenge to answer and no request signature to check, because the connection is
-authenticated by the app token. Every delivery is acknowledged right away, so
-long running flows do not cause Slack to redeliver it.
+The action uses [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode).
+Each replica opens one WebSocket per app token in its trigger flows. No public
+Request URL is needed. The action acknowledges an event after handing it to the
+matching flows or the relay, without waiting for the flows to finish.
+
+Slack may redeliver an event. Each running replica remembers up to 20,000
+dispatches for ten minutes, keyed by flow and Slack event ID or command trigger ID.
+The cache does not survive a restart. If Aquila disconnects, the action closes its
+sockets and waits for fresh flow definitions. A revoked token stops only that
+app's socket. Replace the token in the affected flows to resume delivery.
 
 | Trigger | Slack event | Payload |
 |---------|-------------|---------|
@@ -83,9 +86,8 @@ The four Events API triggers receive Slack's `event_callback` envelope
 (`{ team_id, event_id, event: { … } }`); a slash command receives its flat fields
 without an envelope.
 
-`SlackMessagePosted` skips edits, deletions and join notices (messages with a
-`subtype`) and messages sent by bots, including this app. Otherwise a flow that
-posts into the channel it listens to would trigger itself again.
+`SlackMessagePosted` includes `/me` messages and replies broadcast to the channel.
+It skips edits, deletions, join notices and bot messages, including its own posts.
 
 ### Filtering by channel
 
@@ -96,8 +98,10 @@ ID (e.g. `C0123456789`) to trigger only for that channel.
 
 `SlackReactionAdded` also has an optional **Message ID** setting to trigger only
 for reactions to one message, e.g. an approval request. Paste the message link
-from Slack (*Copy link*) or enter its ID (`1712345678.123456`, the dot is optional); the link is
-converted to the ID.
+from Slack (*Copy link*) to match both the channel and the message timestamp.
+If you also set **Channel ID**, it must match the link. For a bare timestamp
+(`1712345678.123456`, with or without the dot), set **Channel ID** to limit the
+match to one channel.
 
 ### Slash commands
 
@@ -158,10 +162,24 @@ the envelope built by `src/data_types/slackEventEnvelope.ts`.
 
 ## Configuration
 
-The action has no module configuration; the Slack tokens are passed per flow as
-`SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` (see [Credentials](#credentials)). It uses the shared Hercules
-variables (`HERCULES_AUTH_TOKEN`, `HERCULES_AQUILA_URL`, `HERCULES_ACTION_ID`,
-`HERCULES_SDK_VERSION`) documented in the [repository README](../../README.md).
+Use the [shared Hercules variables](../../README.md) to connect to Aquila.
+`HERCULES_AUTH_TOKEN`, `HERCULES_AQUILA_URL`, `HERCULES_ACTION_ID` and
+`HERCULES_SDK_VERSION` take precedence over the older `AUTH_TOKEN`, `AQUILA_URL`,
+`ACTION_ID` and `VERSION` respectively. Slack credentials belong to individual
+flows (see [Credentials](#credentials)).
+
+### Multiple replicas
+
+For one replica, leave `SLACK_NATS_URL` unset. Before scaling out, set it on
+**every replica** to the same NATS server, for example `nats://nats:4222`.
+Aquila splits flows by project, while Slack sends each event to just one socket.
+Without the relay, the receiving replica can miss flows owned by other replicas.
+
+Grant the action publish and subscribe permissions on `slack.events.*`. Use a
+dedicated NATS account and a `tls://` URL for remote connections. Each replica
+subscribes only for its own app tokens. The action encrypts events with a key
+derived from the app token and action ID. Core NATS delivers to live subscribers
+only. A disconnected replica cannot replay missed events.
 
 ### Slack app scopes
 

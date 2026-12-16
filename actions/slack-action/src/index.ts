@@ -1,4 +1,6 @@
 import "reflect-metadata"
+import { setTimeout as wait } from "node:timers/promises"
+import type { NatsConnection } from "@nats-io/transport-node"
 import { Action, CodeZeroEvent, isExportMode } from "@code0-tech/hercules"
 
 import { SlackAppTokenDataType, SlackBotTokenDataType } from "./data_types/slackTokens.js"
@@ -31,12 +33,13 @@ import { SlackChannelCreated } from "./events/slackChannelCreated.js"
 import { SlackMessagePosted } from "./events/slackMessagePosted.js"
 import { SlackReactionAdded } from "./events/slackReactionAdded.js"
 import { SlackSlashCommand } from "./events/slackSlashCommand.js"
+import { connectRelay, slackRelay } from "./relay.js"
 import { SlackSocketManager } from "./socketMode.js"
 
 const action = new Action(
-    process.env.ACTION_ID ?? "slack-action",
-    process.env.VERSION ?? "1.0.0",
-    process.env.AQUILA_URL ?? "127.0.0.1:8081",
+    process.env.HERCULES_ACTION_ID ?? process.env.ACTION_ID ?? "slack-action",
+    process.env.HERCULES_SDK_VERSION ?? process.env.VERSION ?? "1.0.0",
+    process.env.HERCULES_AQUILA_URL ?? process.env.AQUILA_URL ?? "localhost:50051",
     "code0-tech",
     "tabler:brand-slack",
     "Slack integration: post and update messages, react to Slack events, and drive channel, user and file operations via the Slack Web API.",
@@ -77,40 +80,69 @@ action.registerRuntimeEventClass(SlackReactionAdded)
 action.registerRuntimeEventClass(SlackChannelCreated)
 action.registerRuntimeEventClass(SlackSlashCommand)
 
-// Slack events arrive over Socket Mode, one connection per app token the
-// trigger flows use; the manager follows the flows Aquila sends.
-const socketManager = new SlackSocketManager(action)
 if (!isExportMode()) {
-    socketManager.start()
-}
+    const sockets = new SlackSocketManager(action)
+    const authToken = process.env.HERCULES_AUTH_TOKEN ?? process.env.AUTH_TOKEN ?? ""
+    const relayUrl = process.env.SLACK_NATS_URL
+    let relay: NatsConnection | undefined
+    let stopping = false
 
-// Close the Socket Mode connections on shutdown, so Slack stops routing
-// deliveries to this instance right away instead of waiting for a timeout.
-for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.once(signal, () => {
-        socketManager
-            .stop()
-            .catch((error: Error) => console.error("Could not close the Slack connections:", error.message))
-            .finally(() => process.exit(0))
-    })
-}
+    // A stream can also emit errors for individual requests. Only reconnect when
+    // connect() actually returns (clean EOF) or rejects (transport failure).
+    action.on(CodeZeroEvent.error, (error: Error) => console.error("Aquila error:", error.message))
+    async function runAquila() {
+        while (!stopping) {
+            try {
+                await action.connect(authToken)
+            } catch (error) {
+                console.error("Aquila stream failed:", error instanceof Error ? error.message : error)
+            }
+            // Aquila replays the current flows on login, without tombstones for
+            // flows that disappeared while the stream was down.
+            action.flows.clear()
+            sockets.sync()
+            console.log("Aquila stream closed, reconnecting in 5s.")
+            await wait(5000)
+        }
+    }
 
-action.on(CodeZeroEvent.connected, () => {
-    console.log("Connected to aquila")
-})
+    async function runRelay(url: string) {
+        while (!stopping) {
+            try {
+                relay = await connectRelay(url)
+                if (stopping) return
+                sockets.start(slackRelay(relay, action.identifier))
+                // Permission errors can leave the NATS connection open but unable to deliver.
+                for await (const status of relay.status()) {
+                    if (status.type === "error") {
+                        console.error("Slack relay server rejected a request. Check NATS permissions.")
+                        break
+                    }
+                }
+            } catch {
+                // Connection errors can contain credentials from the server URL.
+                console.error("Slack relay connection failed.")
+            } finally {
+                await sockets.stop()
+                await relay?.close()
+                relay = undefined
+            }
+            if (stopping) return
+            console.log("Slack relay disconnected, reconnecting in 5s.")
+            await wait(5000)
+        }
+    }
 
-action.on(CodeZeroEvent.error, (error: Error) => {
-    console.error("Stream error:", error.message)
-    console.log("Attempting to reconnect in 5s...")
-    setTimeout(() => {
-        action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-            action.emit(CodeZeroEvent.error, err)
+    if (relayUrl) void runRelay(relayUrl)
+    else sockets.start()
+    void runAquila()
+
+    for (const signal of ["SIGTERM", "SIGINT"] as const) {
+        process.once(signal, () => {
+            stopping = true
+            Promise.all([sockets.stop(), relay?.close()]).finally(() => process.exit(0))
         })
-    }, 5000)
-})
-
-action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-    action.emit(CodeZeroEvent.error, err)
-})
+    }
+}
 
 export { action }
