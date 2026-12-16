@@ -1,0 +1,10 @@
+{
+  "name": "slack",
+  "identifier": "slack-action",
+  "description": "Send messages and files, manage channels and start flows from Slack events and slash commands.",
+  "deployment": {
+    "docker": {
+      "image": "ghcr.io/code0-tech/centaurus/ci-builds/slack-action"
+    }
+  }
+}

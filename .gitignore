@@ -1,4 +1,6 @@
 node_modules/
+/.npm-smoke-cache/
+/node-compile-cache/
 actions/*/dist/
 *.tsbuildinfo
 .idea

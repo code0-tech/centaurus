@@ -1,0 +1,75 @@
+---
+title: SFTP
+description: Read and write UTF-8 files, list directories and delete files on an SFTP server.
+---
+
+Use SFTP to exchange text files such as CSV reports with another system. Each function opens a new SSH connection
+using the project's SFTP account. Start the flow with a trigger from another action or run it manually.
+
+## Configuration and credentials
+
+Ask the server administrator for an account with access to the directories your flow needs. Confirm the host key
+fingerprint with the administrator over a trusted channel. Enter these settings in the project's SFTP configuration.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| Host (`SFTP_HOST`) | Yes | Hostname or IP address, such as `sftp.example.com`. |
+| Port (`SFTP_PORT`) | No | Port from 1 to 65535. Defaults to 22. |
+| Username (`SFTP_USERNAME`) | Yes | The account name on the server. |
+| Password (`SFTP_PASSWORD`) | No | The password, including any surrounding spaces. Defaults to an empty string. |
+| SSH host key fingerprint (`SFTP_HOST_FINGERPRINT`) | Yes | The full OpenSSH fingerprint starting with `SHA256:`. |
+
+The action supports password authentication only. If the host key changes, the action returns
+`SFTP_HOST_KEY_MISMATCH` before sending the password. Verify the new key before updating the fingerprint.
+
+## Functions
+
+Paths can be absolute or relative to the account's starting directory. Each call has 20 seconds to connect,
+authenticate and finish. After `SFTP_TIMEOUT`, check the remote file before retrying a write or delete.
+
+### Read File
+
+`sftp::file::read` returns the file contents as `TEXT`. Invalid UTF-8 returns `SFTP_NOT_UTF8`.
+Files larger than 1020 KiB (1,044,480 bytes) return `SFTP_RESULT_TOO_LARGE`.
+
+| Input | Value |
+| --- | --- |
+| Path (`path`) | Required `TEXT`. The file to read. |
+
+### Write File
+
+`sftp::file::write` creates a file or replaces its entire contents. The parent directory must exist.
+An empty string leaves a zero-byte file. The function returns nothing.
+
+| Input | Value |
+| --- | --- |
+| Path (`path`) | Required `TEXT`. The destination file. |
+| Content (`content`) | Required `TEXT`. The UTF-8 text to write. |
+
+### Delete File
+
+`sftp::file::delete` removes one file and returns nothing. A missing file returns `SFTP_PROTOCOL_ERROR`.
+
+| Input | Value |
+| --- | --- |
+| Path (`path`) | Required `TEXT`. The file to remove. |
+
+### List Directory
+
+`sftp::directory::list` returns an `ARRAY<SFTP_ENTRY>` without `.` and `..`. If the names, paths and metadata
+exceed the 1020 KiB response budget, the function returns `SFTP_RESULT_TOO_LARGE` and no partial list.
+
+| Input | Value |
+| --- | --- |
+| Path (`path`) | Required `TEXT`. The directory to list. |
+
+Each entry includes `name` (text), `path` (text, including the directory), `size` (number of bytes, or zero when
+unknown) and `kind` (one of `file`, `directory`, `symlink` or `other`).
+
+## Example flow
+
+Copy a UTF-8 report between two existing directories on the same server.
+
+1. Start a manual flow and set **Read File** to `inbox/report.csv`.
+2. Add **Write File**. Set **Path** to `outbox/report.csv` and **Content** to the output of **Read File**.
+3. Run the flow and compare `outbox/report.csv` with the original. Each run replaces the copy.
