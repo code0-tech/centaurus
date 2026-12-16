@@ -32,6 +32,7 @@ include:
   - github-action
   - ai-action
   - discord-action
+  - slack-action
   - telegram-action
   - notion-action
 
