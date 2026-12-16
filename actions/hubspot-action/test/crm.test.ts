@@ -1,15 +1,17 @@
 import "reflect-metadata";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createContact, createCompany, createDeal, addNote, searchObjects, parseProperties } from "../src/helpers.js";
+import { createContact, getContactByEmail, createCompany, createDeal, addNote, searchObjects, parseProperties } from "../src/helpers.js";
 import { HubSpotCreateSearchFilterFunction } from "../src/functions/utils/hubspotCreateSearchFilterFunction.js";
 import { HubSpotCreateContactFunction } from "../src/functions/hubspotCreateContactFunction.js";
 
-const { create, link, search } = vi.hoisted(() => ({ create: vi.fn(), link: vi.fn(), search: vi.fn() }));
+const { create, link, search, getById } = vi.hoisted(() => ({
+    create: vi.fn(), link: vi.fn(), search: vi.fn(), getById: vi.fn(),
+}));
 
 vi.mock("@hubspot/api-client", () => ({
     Client: class {
         crm = {
-            contacts: { basicApi: { create } },
+            contacts: { basicApi: { create, getById }, searchApi: { doSearch: search } },
             companies: { basicApi: { create } },
             deals: { basicApi: { create } },
             objects: { notes: { basicApi: { create } }, searchApi: { doSearch: search } },
@@ -21,6 +23,24 @@ vi.mock("@hubspot/api-client", () => ({
 afterEach(() => {
     vi.restoreAllMocks();
     vi.resetAllMocks();
+});
+
+describe("contact lookup", () => {
+    it("reads by email even while the search index is empty", async () => {
+        const email = "new+lead@example.org";
+        search.mockResolvedValue({ total: 0, results: [] });
+        getById.mockResolvedValue({ id: "42", properties: { email } });
+        await expect(getContactByEmail(email, "local")).resolves.toMatchObject({ id: "42" });
+        expect(getById).toHaveBeenCalledWith(email, expect.any(Array), undefined, undefined, false, "email");
+        expect(search).not.toHaveBeenCalled();
+    });
+
+    it("preserves the missing-contact error on a 404", async () => {
+        getById.mockRejectedValue({ code: 404 });
+        await expect(getContactByEmail("missing@example.org", "local")).rejects.toMatchObject({
+            code: "HUBSPOT_CONTACT_NOT_FOUND",
+        });
+    });
 });
 
 describe("HubSpot CRM writes", () => {

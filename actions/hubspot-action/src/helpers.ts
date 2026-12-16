@@ -153,22 +153,18 @@ export async function getContactByEmail(
     accessToken: string
 ): Promise<HubSpotContact> {
     const client = getClient(accessToken);
-    const searchRequest: any = {
-        filterGroups: [{ filters: [{ propertyName: "email", operator: "EQ", value: email }] }],
-        properties: ["email", "firstname", "lastname", "lifecyclestage"],
-        limit: 1,
-    };
     try {
-        const res = await client.crm.contacts.searchApi.doSearch(searchRequest);
-        const first = res.results?.[0];
-        if (!first) {
-            throw new RuntimeError(
-                "HUBSPOT_CONTACT_NOT_FOUND",
-                "No HubSpot contact matched the supplied email."
-            );
-        }
-        return HubSpotContactSchema.parse(toPlainObject(first));
+        // Search is eventually consistent. Read by the unique email property
+        // so a preceding create or update does not depend on index refresh.
+        const contact = await client.crm.contacts.basicApi.getById(
+            email, ["email", "firstname", "lastname", "lifecyclestage"],
+            undefined, undefined, false, "email"
+        );
+        return HubSpotContactSchema.parse(toPlainObject(contact));
     } catch (error) {
+        if ((error as { code?: unknown } | null)?.code === 404) {
+            throw new RuntimeError("HUBSPOT_CONTACT_NOT_FOUND", "No HubSpot contact matched the supplied email.");
+        }
         handleHubSpotError(error, "ERROR_SEARCHING_HUBSPOT_CONTACT");
     }
 }
