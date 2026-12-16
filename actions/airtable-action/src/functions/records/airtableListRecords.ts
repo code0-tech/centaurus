@@ -1,4 +1,5 @@
-import { Description, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
+import { accountFor } from "../../client.js";
+import { Description, type FunctionContext, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
 import { handleAirtableError, listRecords, parseSort } from "../../helpers.js";
 import { AirtableRecordListType } from "../../data_types/airtableRecordList.js";
 import { AirtableSortType } from "../../data_types/airtableSort.js";
@@ -14,7 +15,7 @@ const DEFAULT_MAX_RECORDS = 100;
 @Documentation({
     code: "en-US",
     content:
-        "Reads the records of a table, optionally filtered by an Airtable formula, limited to a view and sorted. Reads 100 records unless `maxRecords` asks for more; more than 100 are read page by page.",
+        "Reads the records of a table, optionally filtered by an Airtable formula, limited to a view and sorted. Reads 100 records unless `maxRecords` asks for more; more than 100 are read page by page. Reduce the limit or filter the results if the encoded result exceeds 1 MiB.",
 })
 @Description({ code: "en-US", content: "Read the records of a table." })
 @Parameter(API_TOKEN_PARAMETER)
@@ -48,7 +49,7 @@ const DEFAULT_MAX_RECORDS = 100;
 })
 export class AirtableListRecordsFunction {
     async run(
-        _context: unknown,
+        context: FunctionContext | undefined,
         apiToken: string,
         baseId: string,
         tableId: string,
@@ -58,7 +59,8 @@ export class AirtableListRecordsFunction {
         maxRecords?: number
     ): Promise<AirtableRecordListType> {
         try {
-            const records = await listRecords(apiToken, baseId, tableId, {
+            const account = accountFor(apiToken, context?.matchedConfig);
+            const records = await listRecords(account, baseId, tableId, {
                 filterByFormula: filterByFormula?.trim() || undefined,
                 view: view?.trim() || undefined,
                 sort: parseSort(sort),

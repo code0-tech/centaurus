@@ -1,6 +1,8 @@
-import { Description, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
-import { airtableRequest, tablePath } from "../../client.js";
+import { written } from "../../writes.js";
+import { Description, type FunctionContext, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
+import { accountFor, airtableRequest, tablePath } from "../../client.js";
 import {
+    checkedResult,
     chunk,
     handleAirtableError,
     mapRecord,
@@ -14,7 +16,7 @@ import { AirtableRecordListType } from "../../data_types/airtableRecordList.js";
 import { API_TOKEN_PARAMETER, BASE_ID_PARAMETER, TABLE_ID_PARAMETER, TYPECAST_PARAMETER } from "../parameters.js";
 
 @Identifier("airtableCreateRecords")
-@Signature("(apiToken: string, baseId: string, tableId: string, records: AIRTABLE_FIELD_MAP[], typecast?: boolean): AIRTABLE_RECORD_LIST")
+@Signature("(apiToken: string, baseId: string, tableId: string, records: AIRTABLE_FIELD_MAP[] | string, typecast?: boolean): AIRTABLE_RECORD_LIST")
 @Name({ code: "en-US", content: "Create records" })
 @DisplayIcon("simple:airtable")
 @DisplayMessage({ code: "en-US", content: "Create records in ${tableId}" })
@@ -35,7 +37,7 @@ import { API_TOKEN_PARAMETER, BASE_ID_PARAMETER, TABLE_ID_PARAMETER, TYPECAST_PA
 @Parameter(TYPECAST_PARAMETER)
 export class AirtableCreateRecordsFunction {
     async run(
-        _context: unknown,
+        context: FunctionContext | undefined,
         apiToken: string,
         baseId: string,
         tableId: string,
@@ -43,21 +45,22 @@ export class AirtableCreateRecordsFunction {
         typecast?: boolean
     ): Promise<AirtableRecordListType> {
         try {
+            const account = accountFor(apiToken, context?.matchedConfig);
             const path = tablePath(baseId, tableId);
             const created: AirtableRecordListType["records"] = [];
 
             for (const batch of chunk(parseFieldMapList(records), MAX_RECORDS_PER_WRITE)) {
-                const response = await airtableRequest<{ records: RawAirtableRecord[] }>(apiToken, path, {
+                const response = await airtableRequest<{ records: RawAirtableRecord[] }>(account, path, {
                     method: "POST",
                     body: {
                         records: batch.map((fields) => ({ fields })),
                         typecast: optionalBoolean(typecast, true),
                     },
                 });
-                created.push(...response.records.map(mapRecord));
+                for (const record of response.records) created.push(written(context, baseId, mapRecord(record)));
             }
 
-            return { records: created };
+            return checkedResult({ records: created });
         } catch (error) {
             return handleAirtableError(error, "AIRTABLE_CREATE_RECORDS_FAILED", "Failed to create the Airtable records.");
         }

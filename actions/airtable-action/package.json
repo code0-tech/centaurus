@@ -12,6 +12,7 @@
     "dev": "tsx watch src/index.ts",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
+    "pretest": "npm run build",
     "test": "vitest run",
     "start": "node dist/index.js"
   },
@@ -21,10 +22,20 @@
     "zod": "4.4.3"
   },
   "devDependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@protobuf-ts/grpc-backend": "^2.11.1",
     "@types/node": "^22.0.0",
     "tsx": "^4.0.0",
     "typescript": "^5.9.3",
     "vite": "^8.0.3",
     "vitest": "^4.1.10"
+  },
+  "lint": {
+    "ignore": {
+      "EVT-01": {
+        "reason": "Airtable needs a base and table to poll. apiToken defaults to the project account. Only watchedFields filters changes.",
+        "targets": ["AirtableRecordCreated", "AirtableRecordUpdated"]
+      }
+    }
   }
 }

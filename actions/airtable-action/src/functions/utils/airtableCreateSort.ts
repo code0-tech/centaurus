@@ -1,6 +1,6 @@
 import { Description, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
 import { requireId } from "../../client.js";
-import { normalizeDirection } from "../../helpers.js";
+import { handleAirtableError, normalizeDirection } from "../../helpers.js";
 import { AirtableSortType } from "../../data_types/airtableSort.js";
 
 @Identifier("airtableCreateSort")
@@ -22,7 +22,11 @@ import { AirtableSortType } from "../../data_types/airtableSort.js";
     optional: true,
 })
 export class AirtableCreateSortFunction {
-    run(_context: unknown, field: string, direction?: string): AirtableSortType {
-        return { field: requireId(field, "field"), direction: normalizeDirection(direction) };
+    async run(_context: unknown, field: string, direction?: string): Promise<AirtableSortType> {
+        try {
+            return { field: requireId(field, "field"), direction: normalizeDirection(direction) };
+        } catch (error) {
+            return handleAirtableError(error, "AIRTABLE_CREATE_SORT_FAILED", "Failed to prepare the Airtable input.");
+        }
     }
 }

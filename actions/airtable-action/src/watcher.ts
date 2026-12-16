@@ -1,9 +1,9 @@
+import type { AirtableAccount } from "./client.js";
 import { AirtableRecordType } from "./data_types/airtableRecord.js";
 import { formulaDate, formulaField, listRecords } from "./helpers.js";
 
 /**
- * Airtable has no push events for personal access tokens, so a watched table is
- * polled: every poll asks for the records created (or modified) after a lower
+ * Each poll asks for the records created (or modified) after a lower
  * bound, using Airtable's own `CREATED_TIME()` / `LAST_MODIFIED_TIME()`.
  *
  * The bound trails the previous poll by {@link OVERLAP_MS}, so a clock that is
@@ -13,9 +13,8 @@ import { formulaDate, formulaField, listRecords } from "./helpers.js";
  */
 export type WatchKind = "created" | "updated";
 
-export interface WatchTarget {
+export interface WatchTarget extends AirtableAccount {
     kind: WatchKind;
-    apiToken: string;
     baseId: string;
     tableId: string;
     /** Only for `updated`: the fields whose changes count. Empty means every field. */
@@ -27,13 +26,14 @@ export type ListRecordsFn = (target: WatchTarget, filterByFormula: string) => Pr
 export const OVERLAP_MS = 60 * 1000;
 
 const defaultList: ListRecordsFn = (target, filterByFormula) =>
-    listRecords(target.apiToken, target.baseId, target.tableId, { filterByFormula });
+    listRecords(target, target.baseId, target.tableId, { filterByFormula });
 
 /** Two flows with the same token, table and filter share one watcher. */
 export function watchKey(target: WatchTarget): string {
     return JSON.stringify([
         target.kind,
         target.apiToken,
+        target.endpointUrl,
         target.baseId,
         target.tableId,
         target.kind === "updated" ? [...target.watchedFields].sort() : [],
@@ -50,7 +50,11 @@ export function watchFormula(target: WatchTarget, sinceMs: number): string {
         return `IS_AFTER(CREATED_TIME(), ${formulaDate(sinceMs)})`;
     }
     const fields = target.watchedFields.map(formulaField).join(", ");
-    return `IS_AFTER(LAST_MODIFIED_TIME(${fields}), ${formulaDate(sinceMs)})`;
+    // A blank new record has no modification time. Seed its signature too,
+    // so the first edit is recognised even if it arrived during the last read.
+    const modified = `LAST_MODIFIED_TIME(${fields})`;
+    const bound = formulaDate(sinceMs);
+    return `OR(IS_AFTER(CREATED_TIME(), ${bound}), IF(${modified}, IS_AFTER(${modified}, ${bound}), 0))`;
 }
 
 interface SeenRecord {
@@ -78,21 +82,45 @@ export class TableWatcher {
      * it was, so the next poll covers its window as well.
      */
     async poll(): Promise<AirtableRecordType[]> {
+        return (await this.pollForFlows([])).records;
+    }
+
+    async pollForFlows(startTimes: number[]) {
         const pollAt = this.now();
         const since = Math.max(this.startedAt, (this.lastPollAt ?? this.startedAt) - OVERLAP_MS);
 
         const records = await this.list(this.target, watchFormula(this.target, since));
+        // The overlap is a read window, not the boundary between two polls.
+        // A blank row may only appear once a watched cell is filled.
+        const previousPoll = this.lastPollAt ?? this.startedAt;
+        // Airtable returns createdTime but no modification timestamp. For flows
+        // that just joined, ask which rows changed since then. Share the query
+        // for identical bounds and finish these reads before advancing the cursor.
+        const eligibleSince = new Map<number, Set<string>>();
+        if (this.target.kind === "updated" && records.length) {
+            const byFormula = new Map<string, Set<string>>();
+            for (const start of startTimes) {
+                if (start <= previousPoll || formulaDate(start) === formulaDate(previousPoll)) continue;
+                const formula = watchFormula(this.target, start);
+                let ids = byFormula.get(formula);
+                if (!ids) {
+                    ids = new Set((await this.list(this.target, formula)).map((row) => row.id));
+                    byFormula.set(formula, ids);
+                }
+                eligibleSince.set(start, ids);
+            }
+        }
+        const report = records.filter((record) => this.isNew(record, previousPoll, pollAt));
         this.lastPollAt = pollAt;
-
-        const report = records.filter((record) => this.isNew(record, since, pollAt));
         this.forgetOlderThan(since);
 
-        return report.sort((a, b) => Date.parse(a.createdTime) - Date.parse(b.createdTime));
+        report.sort((a, b) => Date.parse(a.createdTime) - Date.parse(b.createdTime));
+        return { records: report, eligibleSince };
     }
 
-    private isNew(record: AirtableRecordType, since: number, pollAt: number): boolean {
+    private isNew(record: AirtableRecordType, previousPoll: number, pollAt: number): boolean {
         const previous = this.seen.get(record.id);
-        const signature = this.target.kind === "created" ? "" : this.signature(record);
+        const signature = this.signature(record);
         this.seen.set(record.id, { signature, seenAt: pollAt });
 
         if (this.target.kind === "created") {
@@ -103,7 +131,7 @@ export class TableWatcher {
 
         // A record created inside the window is a creation, not an update - it
         // is remembered so that the next change to it is reported.
-        return Date.parse(record.createdTime) < since;
+        return Date.parse(record.createdTime) < previousPoll;
     }
 
     /**
@@ -116,7 +144,8 @@ export class TableWatcher {
         }
     }
 
-    private signature(record: AirtableRecordType): string {
+    signature(record: AirtableRecordType): string {
+        if (this.target.kind === "created") return "";
         const fields = this.target.watchedFields;
         const values =
             fields.length === 0

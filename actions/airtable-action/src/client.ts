@@ -1,14 +1,48 @@
-import { RuntimeError } from "@code0-tech/hercules";
+import { RuntimeError, type ConfigurationDefinition, type ProjectConfiguration } from "@code0-tech/hercules";
 
-/**
- * A thin client for the Airtable Web API.
- *
- * The action holds no credentials of its own: every function and every event
- * brings the personal access token it works with, so one running action serves
- * as many Airtable accounts as its flows use. Requests are plain HTTPS calls,
- * there is no connection to keep alive per token.
- */
 export const AIRTABLE_API_URL = "https://api.airtable.com/v0";
+
+export const configuration: ConfigurationDefinition[] = [
+    {
+        identifier: "api_token",
+        type: "TEXT",
+        linkedDataTypes: ["TEXT"],
+        optional: true,
+        name: [{ code: "en-US", content: "Personal access token" }],
+        description: [{ code: "en-US", content: "Default Airtable token for this project. Empty requires a token on each node." }],
+    },
+    {
+        identifier: "endpoint_url",
+        type: "TEXT",
+        linkedDataTypes: ["TEXT"],
+        optional: true,
+        defaultValue: AIRTABLE_API_URL,
+        name: [{ code: "en-US", content: "API endpoint" }],
+        description: [{ code: "en-US", content: "Trusted Airtable API or proxy URL for the project token, including /v0." }],
+    },
+];
+
+export interface AirtableAccount {
+    apiToken: string;
+    endpointUrl?: string;
+}
+
+export function accountFor(token?: string, config?: ProjectConfiguration): AirtableAccount {
+    // A project proxy must never receive a token supplied by another account.
+    if (token?.trim()) return { apiToken: requireToken(token) };
+    const configured = config?.findConfig("api_token");
+    const apiToken = requireToken(typeof configured === "string" ? configured : undefined);
+    const endpoint = config?.findConfig("endpoint_url");
+    if (endpoint == null || endpoint === "") return { apiToken };
+
+    const url = typeof endpoint === "string" ? URL.parse(endpoint) : null;
+    const local = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (!url || (url.protocol !== "https:" && !(local && url.protocol === "http:")) ||
+        url.username || url.password || url.search || url.hash) {
+        throw new RuntimeError("AIRTABLE_INVALID_ENDPOINT", "Set endpoint_url to a trusted HTTPS API base URL.");
+    }
+    return { apiToken, endpointUrl: url.href.replace(/\/+$/, "") };
+}
 
 /**
  * Airtable answers a burst of more than five requests per second and base with
@@ -35,8 +69,8 @@ export const transport = {
 
 export function requireToken(apiToken: string | undefined | null): string {
     const trimmed = typeof apiToken === "string" ? apiToken.trim() : "";
-    if (!trimmed) {
-        throw new RuntimeError("AIRTABLE_MISSING_API_TOKEN", "No Airtable personal access token was given.");
+    if (!trimmed || /[^\x21-\x7e]/.test(trimmed)) {
+        throw new RuntimeError("AIRTABLE_MISSING_API_TOKEN", "Provide a valid Airtable personal access token.");
     }
     return trimmed;
 }
@@ -59,13 +93,15 @@ export function recordPath(baseId: string, tableId: string, recordId: string): s
 }
 
 export async function airtableRequest<T>(
-    apiToken: string,
+    account: AirtableAccount | string,
     path: string,
     options: AirtableRequestOptions = {}
 ): Promise<T> {
+    const { apiToken, endpointUrl = AIRTABLE_API_URL } = typeof account === "string" ? { apiToken: account } : account;
     const token = requireToken(apiToken);
-    const url = buildUrl(path, options.query);
+    const url = buildUrl(endpointUrl, path, options.query);
     const init: RequestInit = {
+        redirect: "error",
         method: options.method ?? "GET",
         headers: {
             Authorization: `Bearer ${token}`,
@@ -76,22 +112,24 @@ export async function airtableRequest<T>(
 
     let response = await send(url, init);
     if (response.status === 429) {
+        await response.body?.cancel();
         await transport.sleep(RATE_LIMIT_PENALTY_MS);
         response = await send(url, init);
     }
 
-    const payload = await readBody(response);
     if (!response.ok) {
-        // The path names base, table and record - enough to spot a wrong id,
-        // and unlike the headers it holds no secret.
-        throw toRuntimeError(response.status, payload, `${init.method} ${new URL(url).pathname}`);
+        await response.body?.cancel();
+        throw toRuntimeError(response.status);
     }
-
-    return payload as T;
+    try {
+        return await response.json() as T;
+    } catch {
+        throw new RuntimeError("AIRTABLE_INVALID_RESPONSE", "Airtable did not return valid JSON.");
+    }
 }
 
-function buildUrl(path: string, query?: Record<string, QueryValue>): string {
-    const url = new URL(`${AIRTABLE_API_URL}${path}`);
+function buildUrl(endpoint: string, path: string, query?: Record<string, QueryValue>): string {
+    const url = new URL(`${endpoint}${path}`);
     for (const [key, value] of Object.entries(query ?? {})) {
         if (value === undefined || value === null || value === "") continue;
         url.searchParams.append(key, String(value));
@@ -101,36 +139,16 @@ function buildUrl(path: string, query?: Record<string, QueryValue>): string {
 
 async function send(url: string, init: RequestInit): Promise<Response> {
     try {
-        return await transport.fetch(url, init);
-    } catch (error: any) {
-        throw new RuntimeError(
-            "AIRTABLE_REQUEST_FAILED",
-            `Could not reach Airtable: ${error?.message ?? String(error)}`
-        );
-    }
-}
-
-async function readBody(response: Response): Promise<unknown> {
-    const text = await response.text();
-    if (!text) return undefined;
-    try {
-        return JSON.parse(text);
+        return await transport.fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
     } catch {
-        return text;
+        // Fetch errors can include the entire Authorization header.
+        throw new RuntimeError("AIRTABLE_REQUEST_FAILED", "Could not reach Airtable. Check the API endpoint and connection.");
     }
 }
 
-/**
- * Airtable reports errors either as `{ error: { type, message } }` or, for an
- * unknown route, as `{ error: "NOT_FOUND" }`.
- */
-export function toRuntimeError(status: number, payload: unknown, request?: string): RuntimeError {
-    const error = (payload as { error?: unknown } | undefined)?.error;
-    const type = typeof error === "string" ? error : (error as { type?: string } | undefined)?.type;
-    const detail = typeof error === "object" && error ? (error as { message?: string }).message : undefined;
-    const reason = [type, detail].filter(Boolean).join(": ") || `Airtable answered with HTTP ${status}.`;
-    const message = request ? `${reason} (${request})` : reason;
-
+// Never echo vendor messages, which can include cell contents or credentials.
+export function toRuntimeError(status: number): RuntimeError {
+    const message = `Airtable answered with HTTP ${status}.`;
     switch (status) {
         case 400:
             return new RuntimeError("AIRTABLE_BAD_REQUEST", message);

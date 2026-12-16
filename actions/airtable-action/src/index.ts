@@ -1,4 +1,6 @@
 import "reflect-metadata"
+import { setTimeout as wait } from "node:timers/promises"
+import { configuration } from "./client.js"
 import { Action, CodeZeroEvent, isExportMode } from "@code0-tech/hercules"
 
 import { AirtablePollingManager } from "./polling.js"
@@ -31,14 +33,14 @@ import { AirtableRecordCreated } from "./events/airtableRecordCreated.js"
 import { AirtableRecordUpdated } from "./events/airtableRecordUpdated.js"
 
 const action = new Action(
-    process.env.ACTION_ID ?? "airtable-action",
-    process.env.VERSION ?? "1.0.0",
-    process.env.AQUILA_URL ?? "127.0.0.1:8081",
+    process.env.HERCULES_ACTION_ID ?? process.env.ACTION_ID ?? "airtable-action",
+    process.env.HERCULES_SDK_VERSION ?? process.env.VERSION ?? "1.0.0",
+    process.env.HERCULES_AQUILA_URL ?? process.env.AQUILA_URL ?? "localhost:50051",
     "code0-tech",
     "simple:airtable",
     "Airtable integration: create, read, update and search records, and react to new and changed records.",
     [{ code: "en-US", content: "Airtable" }],
-    []
+    configuration
 )
 
 // Registered before the types that reference them, so those reference the
@@ -70,37 +72,36 @@ action.registerRuntimeFunction(AirtableAddAttachmentFunction)
 action.registerRuntimeEventClass(AirtableRecordCreated)
 action.registerRuntimeEventClass(AirtableRecordUpdated)
 
-// Airtable has no push events for personal access tokens, so the tables the
-// trigger flows watch are polled; the manager follows the flows Aquila sends.
-const pollingManager = new AirtablePollingManager(action)
 if (!isExportMode()) {
-    pollingManager.start()
-}
+    const polling = new AirtablePollingManager(action)
+    const token = process.env.HERCULES_AUTH_TOKEN ?? process.env.AUTH_TOKEN ?? ""
 
-// Stop polling on shutdown, so no poll fires flows while the action goes down.
-for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.once(signal, () => {
-        pollingManager.stop()
-        process.exit(0)
-    })
-}
+    // Hercules also emits errors for individual executions. Only the end of
+    // connect() signals that the stream needs to be replaced.
+    action.on(CodeZeroEvent.error, () => console.error("Aquila reported an action error."))
+    action.on(CodeZeroEvent.connected, () => polling.start())
+    async function connect() {
+        for (;;) {
+            try {
+                await action.connect(token)
+            } catch {
+                console.error("Aquila connection failed.")
+            }
+            // Aquila replays the current snapshot without offline deletions.
+            polling.stop()
+            action.flows.clear()
+            action.configs.clear()
+            await wait(5000)
+        }
+    }
 
-action.on(CodeZeroEvent.connected, () => {
-    console.log("Connected to aquila")
-})
-
-action.on(CodeZeroEvent.error, (error: Error) => {
-    console.error("Stream error:", error.message)
-    console.log("Attempting to reconnect in 5s...")
-    setTimeout(() => {
-        action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-            action.emit(CodeZeroEvent.error, err)
+    for (const signal of ["SIGTERM", "SIGINT"] as const) {
+        process.once(signal, () => {
+            polling.stop()
+            process.exit(0)
         })
-    }, 5000)
-})
-
-action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-    action.emit(CodeZeroEvent.error, err)
-})
+    }
+    void connect()
+}
 
 export { action }

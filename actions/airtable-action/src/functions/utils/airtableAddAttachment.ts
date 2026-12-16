@@ -10,12 +10,12 @@ import {
     Signature,
 } from "@code0-tech/hercules";
 import { requireId } from "../../client.js";
-import { parseFieldMap } from "../../helpers.js";
+import { checkedResult, handleAirtableError, parseFieldMap } from "../../helpers.js";
 import { AirtableAttachmentType } from "../../data_types/airtableAttachment.js";
 import { AirtableFieldMapType } from "../../data_types/airtableFieldMap.js";
 
 @Identifier("airtableAddAttachment")
-@Signature("(field: string, url: string, filename?: string, fields?: AIRTABLE_FIELD_MAP): AIRTABLE_FIELD_MAP")
+@Signature("(field: string, url: string, filename?: string, fields?: AIRTABLE_FIELD_MAP | string): AIRTABLE_FIELD_MAP")
 @Name({ code: "en-US", content: "Add Airtable attachment" })
 @DisplayIcon("simple:airtable")
 @DisplayMessage({ code: "en-US", content: "Attach ${url} to ${field}" })
@@ -48,18 +48,22 @@ import { AirtableFieldMapType } from "../../data_types/airtableFieldMap.js";
     optional: true,
 })
 export class AirtableAddAttachmentFunction {
-    run(
+    async run(
         _context: unknown,
         field: string,
         url: string,
         filename?: string,
         fields?: AirtableFieldMapType | string
-    ): AirtableFieldMapType {
-        const name = requireId(field, "field");
-        const base = fields === undefined || fields === null || fields === "" ? {} : parseFieldMap(fields);
-        const existing = Array.isArray(base[name]) ? (base[name] as unknown[]) : [];
+    ): Promise<AirtableFieldMapType> {
+        try {
+            const name = requireId(field, "field");
+            const base = fields === undefined || fields === null || fields === "" ? {} : parseFieldMap(fields);
+            const existing = Array.isArray(base[name]) ? (base[name] as unknown[]) : [];
 
-        return { ...base, [name]: [...existing, attachment(url, filename)] };
+            return checkedResult({ ...base, [name]: [...existing, attachment(url, filename)] });
+        } catch (error) {
+            return handleAirtableError(error, "AIRTABLE_ADD_ATTACHMENT_FAILED", "Failed to prepare the Airtable input.");
+        }
     }
 }
 

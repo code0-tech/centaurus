@@ -6,15 +6,16 @@ import { Description, DisplayIcon, DisplayMessage, EventSetting, Identifier, Nam
 @Description({
     code: "en-US",
     content:
-        "Triggered when a record of a table changes, optionally only when one of the watched fields changes. The table is checked for changes once a minute by default.",
+        "Triggered when a record of a table changes, optionally only when one of the watched fields changes. Ignores this flow’s own writes. The table is checked once a minute by default.",
 })
 @DisplayMessage({ code: "en-US", content: "Airtable record updated" })
 @Signature("(apiToken: string, baseId: string, tableId: string, watchedFields?: string): AIRTABLE_RECORD")
 @EventSetting({
     identifier: "apiToken",
+    defaultValue: "",
     name: [{ code: "en-US", content: "Personal access token" }],
     description: [
-        { code: "en-US", content: "An Airtable personal access token that can read the table (scope data.records:read)." },
+        { code: "en-US", content: "Empty uses the project token and endpoint. A personal token here reads the table directly from Airtable." },
     ],
 })
 @EventSetting({

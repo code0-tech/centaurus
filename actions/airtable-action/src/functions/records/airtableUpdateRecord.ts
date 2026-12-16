@@ -1,6 +1,7 @@
-import { Description, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
-import { airtableRequest, recordPath } from "../../client.js";
-import { handleAirtableError, mapRecord, optionalBoolean, parseFieldMap, RawAirtableRecord } from "../../helpers.js";
+import { written } from "../../writes.js";
+import { Description, type FunctionContext, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
+import { accountFor, airtableRequest, recordPath } from "../../client.js";
+import { checkedResult, handleAirtableError, mapRecord, optionalBoolean, parseFieldMap, RawAirtableRecord } from "../../helpers.js";
 import { AirtableFieldMapType } from "../../data_types/airtableFieldMap.js";
 import { AirtableRecordType } from "../../data_types/airtableRecord.js";
 import {
@@ -13,7 +14,7 @@ import {
 } from "../parameters.js";
 
 @Identifier("airtableUpdateRecord")
-@Signature("(apiToken: string, baseId: string, tableId: string, recordId: string, fields: AIRTABLE_FIELD_MAP, replace?: boolean, typecast?: boolean): AIRTABLE_RECORD")
+@Signature("(apiToken: string, baseId: string, tableId: string, recordId: string, fields: AIRTABLE_FIELD_MAP | string, replace?: boolean, typecast?: boolean): AIRTABLE_RECORD")
 @Name({ code: "en-US", content: "Update record" })
 @DisplayIcon("simple:airtable")
 @DisplayMessage({ code: "en-US", content: "Update record ${recordId}" })
@@ -39,7 +40,7 @@ import {
 @Parameter(TYPECAST_PARAMETER)
 export class AirtableUpdateRecordFunction {
     async run(
-        _context: unknown,
+        context: FunctionContext | undefined,
         apiToken: string,
         baseId: string,
         tableId: string,
@@ -49,13 +50,14 @@ export class AirtableUpdateRecordFunction {
         typecast?: boolean
     ): Promise<AirtableRecordType> {
         try {
-            const record = await airtableRequest<RawAirtableRecord>(apiToken, recordPath(baseId, tableId, recordId), {
+            const account = accountFor(apiToken, context?.matchedConfig);
+            const record = await airtableRequest<RawAirtableRecord>(account, recordPath(baseId, tableId, recordId), {
                 // PATCH merges the given fields, PUT replaces the whole record.
                 method: optionalBoolean(replace, false) ? "PUT" : "PATCH",
                 body: { fields: parseFieldMap(fields), typecast: optionalBoolean(typecast, true) },
             });
 
-            return mapRecord(record);
+            return checkedResult(written(context, baseId, mapRecord(record)));
         } catch (error) {
             return handleAirtableError(error, "AIRTABLE_UPDATE_RECORD_FAILED", "Failed to update the Airtable record.");
         }

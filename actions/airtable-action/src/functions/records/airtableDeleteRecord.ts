@@ -1,5 +1,5 @@
-import { Description, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
-import { airtableRequest, recordPath } from "../../client.js";
+import { Description, type FunctionContext, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
+import { accountFor, airtableRequest, recordPath } from "../../client.js";
 import { handleAirtableError } from "../../helpers.js";
 import { API_TOKEN_PARAMETER, BASE_ID_PARAMETER, RECORD_ID_PARAMETER, TABLE_ID_PARAMETER } from "../parameters.js";
 
@@ -16,15 +16,16 @@ import { API_TOKEN_PARAMETER, BASE_ID_PARAMETER, RECORD_ID_PARAMETER, TABLE_ID_P
 @Parameter(RECORD_ID_PARAMETER)
 export class AirtableDeleteRecordFunction {
     async run(
-        _context: unknown,
+        context: FunctionContext | undefined,
         apiToken: string,
         baseId: string,
         tableId: string,
         recordId: string
     ): Promise<boolean> {
         try {
+            const account = accountFor(apiToken, context?.matchedConfig);
             const response = await airtableRequest<{ id: string; deleted: boolean }>(
-                apiToken,
+                account,
                 recordPath(baseId, tableId, recordId),
                 { method: "DELETE" }
             );

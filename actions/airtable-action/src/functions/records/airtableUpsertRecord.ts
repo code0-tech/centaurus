@@ -1,16 +1,18 @@
+import { written } from "../../writes.js";
 import {
     Description,
     DisplayIcon,
     DisplayMessage,
     Documentation,
+    type FunctionContext,
     Identifier,
     Name,
     Parameter,
     RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
-import { airtableRequest, requireId, tablePath } from "../../client.js";
-import { handleAirtableError, mapRecord, optionalBoolean, parseFieldMap, RawAirtableRecord } from "../../helpers.js";
+import { accountFor, airtableRequest, requireId, tablePath } from "../../client.js";
+import { checkedResult, handleAirtableError, mapRecord, optionalBoolean, parseFieldMap, RawAirtableRecord } from "../../helpers.js";
 import { AirtableFieldMapType } from "../../data_types/airtableFieldMap.js";
 import { AirtableRecordType } from "../../data_types/airtableRecord.js";
 import {
@@ -22,7 +24,7 @@ import {
 } from "../parameters.js";
 
 @Identifier("airtableUpsertRecord")
-@Signature("(apiToken: string, baseId: string, tableId: string, keyField: string, fields: AIRTABLE_FIELD_MAP, typecast?: boolean): AIRTABLE_RECORD")
+@Signature("(apiToken: string, baseId: string, tableId: string, keyField: string, fields: AIRTABLE_FIELD_MAP | string, typecast?: boolean): AIRTABLE_RECORD")
 @Name({ code: "en-US", content: "Create or update record" })
 @DisplayIcon("simple:airtable")
 @DisplayMessage({ code: "en-US", content: "Create or update record by ${keyField}" })
@@ -46,7 +48,7 @@ import {
 @Parameter(TYPECAST_PARAMETER)
 export class AirtableUpsertRecordFunction {
     async run(
-        _context: unknown,
+        context: FunctionContext | undefined,
         apiToken: string,
         baseId: string,
         tableId: string,
@@ -55,6 +57,7 @@ export class AirtableUpsertRecordFunction {
         typecast?: boolean
     ): Promise<AirtableRecordType> {
         try {
+            const account = accountFor(apiToken, context?.matchedConfig);
             const key = requireId(keyField, "key field");
             const values = parseFieldMap(fields);
             if (values[key] === undefined || values[key] === null || values[key] === "") {
@@ -64,7 +67,7 @@ export class AirtableUpsertRecordFunction {
             // Airtable's own upsert matches on the key field and creates or
             // updates in one request - no window in which two flows both create.
             const response = await airtableRequest<{ records: RawAirtableRecord[] }>(
-                apiToken,
+                account,
                 tablePath(baseId, tableId),
                 {
                     method: "PATCH",
@@ -76,7 +79,7 @@ export class AirtableUpsertRecordFunction {
                 }
             );
 
-            return mapRecord(response.records[0]);
+            return checkedResult(written(context, baseId, mapRecord(response.records[0])));
         } catch (error) {
             return handleAirtableError(
                 error,

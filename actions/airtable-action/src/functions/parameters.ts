@@ -4,12 +4,13 @@
  */
 export const API_TOKEN_PARAMETER = {
     runtimeName: "apiToken",
+    defaultValue: "",
     name: [{ code: "en-US", content: "Personal access token" }],
     description: [
         {
             code: "en-US",
             content:
-                "An Airtable personal access token with access to the base (scopes data.records:read and data.records:write).",
+                "Empty uses the project token and endpoint. A personal access token here calls Airtable directly.",
         },
     ],
 };

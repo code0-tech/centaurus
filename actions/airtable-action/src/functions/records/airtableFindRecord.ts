@@ -3,13 +3,14 @@ import {
     DisplayIcon,
     DisplayMessage,
     Documentation,
+    type FunctionContext,
     Identifier,
     Name,
     Parameter,
     RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
-import { requireId } from "../../client.js";
+import { accountFor, requireId } from "../../client.js";
 import { formulaField, formulaString, handleAirtableError, listRecords } from "../../helpers.js";
 import { AirtableRecordType } from "../../data_types/airtableRecord.js";
 import { API_TOKEN_PARAMETER, BASE_ID_PARAMETER, TABLE_ID_PARAMETER } from "../parameters.js";
@@ -40,7 +41,7 @@ import { API_TOKEN_PARAMETER, BASE_ID_PARAMETER, TABLE_ID_PARAMETER } from "../p
 })
 export class AirtableFindRecordFunction {
     async run(
-        _context: unknown,
+        context: FunctionContext | undefined,
         apiToken: string,
         baseId: string,
         tableId: string,
@@ -48,7 +49,8 @@ export class AirtableFindRecordFunction {
         value: string
     ): Promise<AirtableRecordType> {
         try {
-            const [record] = await listRecords(apiToken, baseId, tableId, {
+            const account = accountFor(apiToken, context?.matchedConfig);
+            const [record] = await listRecords(account, baseId, tableId, {
                 filterByFormula: findFormula(field, value),
                 maxRecords: 1,
             });

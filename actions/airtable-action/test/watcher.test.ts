@@ -46,9 +46,10 @@ describe("formulas", () => {
     });
 
     it("limits modifications to the watched fields", () => {
-        expect(watchFormula({ ...updated, watchedFields: ["Status", "Owner"] }, START)).toEqual(
-            'IS_AFTER(LAST_MODIFIED_TIME({Status}, {Owner}), DATETIME_PARSE("2026-05-01 12:00:00", "YYYY-MM-DD HH:mm:ss"))'
-        );
+        const formula = watchFormula({ ...updated, watchedFields: ["Status", "Owner"] }, START);
+        expect(formula).toContain("OR(IS_AFTER(CREATED_TIME(),");
+        expect(formula).toContain("IF(LAST_MODIFIED_TIME({Status}, {Owner}),");
+        expect(formula).toContain('IS_AFTER(LAST_MODIFIED_TIME({Status}, {Owner}), DATETIME_PARSE("2026-05-01 12:00:00"');
         expect(watchFormula(updated, START)).toContain("LAST_MODIFIED_TIME()");
     });
 
@@ -153,6 +154,18 @@ describe("updated records", () => {
         h.answer([record("rec1", 30_000, { Status: "Done" })]);
         h.advance(60_000);
         expect(await h.watcher.poll()).toHaveLength(1);
+    });
+
+    it("reports the first watched edit of a row that was blank at the previous poll", async () => {
+        const h = harness({ ...updated, watchedFields: ["Status"] });
+        h.advance(60_000);
+        // LAST_MODIFIED_TIME({Status}) was blank, so this row was absent.
+        expect(await h.watcher.poll()).toEqual([]);
+        h.answer([record("row", 30_000, { Status: "Started" })]);
+        h.advance(60_000);
+        expect((await h.watcher.poll()).map((r) => r.id)).toEqual(["row"]);
+        h.advance(60_000);
+        expect(await h.watcher.poll()).toEqual([]);
     });
 
     it("only compares the watched fields", async () => {

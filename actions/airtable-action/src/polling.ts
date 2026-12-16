@@ -1,8 +1,10 @@
-import { Action, CodeZeroEvent, PlainValue } from "@code0-tech/hercules";
+import { Action, CodeZeroEvent, PlainValue, type ProjectConfiguration, RuntimeError } from "@code0-tech/hercules";
 import type { ActionFlow } from "@code0-tech/tucana/aquila";
 import { toAllowedValue } from "@code0-tech/tucana/helpers";
-import { toEventPayload } from "./helpers.js";
-import { ListRecordsFn, parseWatchedFields, TableWatcher, WatchKind, watchKey, WatchTarget } from "./watcher.js";
+import { accountFor } from "./client.js";
+import { writeObservers } from "./writes.js";
+import { checkedResult, toEventPayload } from "./helpers.js";
+import { ListRecordsFn, OVERLAP_MS, parseWatchedFields, TableWatcher, WatchKind, watchKey, WatchTarget } from "./watcher.js";
 
 /** The triggers of this action and what each of them watches a table for. */
 export const EVENT_KINDS: Record<string, WatchKind> = {
@@ -17,7 +19,7 @@ export const MIN_POLL_INTERVAL_MS = 10 * 1000;
 export function pollIntervalMs(value = process.env.AIRTABLE_POLL_INTERVAL_SECONDS): number {
     const seconds = Number(value);
     if (!value || !Number.isFinite(seconds)) return DEFAULT_POLL_INTERVAL_MS;
-    return Math.max(seconds * 1000, MIN_POLL_INTERVAL_MS);
+    return Math.min(2_147_483_647, Math.max(seconds * 1000, MIN_POLL_INTERVAL_MS));
 }
 
 /** A flow's setting as a plain value, or `undefined` if it is not set. */
@@ -36,25 +38,36 @@ function textSetting(flow: ActionFlow, identifier: string): string | undefined {
  * What a trigger flow watches, or `undefined` if it is no Airtable trigger or
  * lacks the token, base or table.
  */
-export function targetOf(flow: ActionFlow): WatchTarget | undefined {
+export function targetOf(flow: ActionFlow, config?: ProjectConfiguration): WatchTarget | undefined {
     const kind = EVENT_KINDS[flow.type];
     if (!kind) return undefined;
 
-    const apiToken = textSetting(flow, "apiToken");
     const baseId = textSetting(flow, "baseId");
     const tableId = textSetting(flow, "tableId");
-    if (!apiToken || !baseId || !tableId) return undefined;
+    if (!baseId || !tableId) return undefined;
+    let account;
+    try {
+        account = accountFor(textSetting(flow, "apiToken"), config);
+    } catch {
+        return undefined;
+    }
 
     return {
         kind,
-        apiToken,
+        ...account,
         baseId,
         tableId,
         watchedFields: kind === "updated" ? parseWatchedFields(textSetting(flow, "watchedFields")) : [],
     };
 }
 
+interface Subscription {
+    startedAt: number;
+    writes: Map<string, { signature: string; at: number }>;
+}
+
 interface Poller {
+    flows: Map<bigint, Subscription>;
     target: WatchTarget;
     watcher: TableWatcher;
     timer?: NodeJS.Timeout;
@@ -79,10 +92,12 @@ export interface AirtablePollingOptions {
  */
 export class AirtablePollingManager {
     private readonly pollers = new Map<string, Poller>();
+    private readonly pending = new Map<string, NodeJS.Timeout>();
     private readonly intervalMs: number;
     private readonly listRecords?: ListRecordsFn;
     private readonly reportError: (message: string, error?: unknown) => void;
     private started = false;
+    private readonly waiting = new Set<bigint>();
 
     constructor(
         private readonly action: Action,
@@ -93,7 +108,7 @@ export class AirtablePollingManager {
         this.reportError =
             options.reportError ??
             ((message, error) =>
-                console.error(`Airtable polling: ${message}`, error instanceof Error ? error.message : (error ?? "")));
+                console.error(`Airtable polling: ${message}`, error instanceof RuntimeError ? error.code : ""));
     }
 
     start(): void {
@@ -101,7 +116,7 @@ export class AirtablePollingManager {
             return;
         }
         this.started = true;
-        this.action.on(CodeZeroEvent.connected, this.sync);
+        this.action.on(CodeZeroEvent.moduleUpdated, this.sync);
         this.action.on(CodeZeroEvent.flowUpdated, this.sync);
         this.action.on(CodeZeroEvent.flowDeleted, this.sync);
         this.sync();
@@ -109,13 +124,15 @@ export class AirtablePollingManager {
 
     stop(): void {
         this.started = false;
-        this.action.off(CodeZeroEvent.connected, this.sync);
+        this.action.off(CodeZeroEvent.moduleUpdated, this.sync);
         this.action.off(CodeZeroEvent.flowUpdated, this.sync);
         this.action.off(CodeZeroEvent.flowDeleted, this.sync);
         for (const poller of this.pollers.values()) {
             this.halt(poller);
         }
         this.pollers.clear();
+        this.waiting.clear();
+        for (const id of this.pending.keys()) this.cancel(id);
     }
 
     /** The tables currently polled, by {@link watchKey}. */
@@ -125,16 +142,23 @@ export class AirtablePollingManager {
 
     /** Starts and stops pollers to match the tables the trigger flows watch. */
     readonly sync = (): void => {
-        const wanted = new Map<string, WatchTarget>();
+        for (const id of this.waiting) if (!this.action.flows.has(id)) this.waiting.delete(id);
+        const wanted = new Map<string, { target: WatchTarget; flows: Map<bigint, Subscription> }>();
         for (const flow of this.action.flows.values()) {
             if (!EVENT_KINDS[flow.type]) {
                 continue;
             }
-            const target = targetOf(flow);
+            const target = targetOf(flow, this.action.configs.get(flow.projectId));
             if (target) {
-                wanted.set(watchKey(target), target);
-            } else {
-                this.reportError(`flow ${flow.flowId} has no token, base or table; it will not trigger.`);
+                this.waiting.delete(flow.flowId);
+                const key = watchKey(target);
+                const group = wanted.get(key) ?? { target, flows: new Map<bigint, Subscription>() };
+                const current = this.pollers.get(key)?.flows.get(flow.flowId);
+                group.flows.set(flow.flowId, current ?? { startedAt: Date.now(), writes: new Map() });
+                wanted.set(key, group);
+            } else if (!this.waiting.has(flow.flowId)) {
+                this.waiting.add(flow.flowId);
+                this.reportError(`flow ${flow.flowId} is waiting for a valid account, base and table.`);
             }
         }
 
@@ -145,11 +169,13 @@ export class AirtablePollingManager {
             }
         }
 
-        for (const [key, target] of wanted) {
-            if (this.pollers.has(key)) {
+        for (const [key, { target, flows }] of wanted) {
+            const current = this.pollers.get(key);
+            if (current) {
+                current.flows = flows;
                 continue;
             }
-            const poller: Poller = { target, watcher: new TableWatcher(target, this.listRecords), stopped: false };
+            const poller: Poller = { target, flows, watcher: new TableWatcher(target, this.listRecords), stopped: false };
             this.pollers.set(key, poller);
             this.schedule(key, poller);
         }
@@ -162,29 +188,62 @@ export class AirtablePollingManager {
             return;
         }
 
-        let records;
+        const subscriptions = new Map(poller.flows);
+        const pollStarted = Date.now();
+        let result;
         try {
-            records = await poller.watcher.poll();
+            result = await poller.watcher.pollForFlows([...subscriptions.values()].map((flow) => flow.startedAt));
         } catch (error) {
             this.reportError(`could not check table ${poller.target.tableId} of base ${poller.target.baseId}.`, error);
             return;
         }
 
-        for (const record of records) {
-            if (poller.stopped) {
-                return;
-            }
-            const payload = toEventPayload(record);
-            for (const flow of this.action.flows.values()) {
-                const target = targetOf(flow);
-                if (!target || watchKey(target) !== key) {
-                    continue;
+        if (poller.stopped) return;
+        for (const [flowId, subscription] of subscriptions) {
+            if (poller.flows.get(flowId) !== subscription) continue;
+            const eligible = result.eligibleSince.get(subscription.startedAt);
+            for (const record of result.records) {
+                if (eligible && !eligible.has(record.id)) continue;
+                if (poller.target.kind === "created" && Date.parse(record.createdTime) < subscription.startedAt) continue;
+                const own = subscription.writes.get(record.id);
+                if (own) {
+                    subscription.writes.delete(record.id);
+                    if (own.signature === poller.watcher.signature(record)) continue;
                 }
-                this.action
-                    .fire(flow.flowId, payload)
-                    .catch((error) => this.reportError(`flow ${flow.flowId} failed.`, error));
+                void this.dispatch(flowId, subscription, poller, toEventPayload(record));
+            }
+            // Keep writes made during this read for the next successful poll.
+            for (const [id, write] of subscription.writes) {
+                if (write.at < pollStarted - OVERLAP_MS) subscription.writes.delete(id);
             }
         }
+    }
+
+    private async dispatch(flowId: bigint, subscription: Subscription, poller: Poller, payload: PlainValue) {
+        const id = this.action.reserveExecutionId();
+        writeObservers.set(id, (baseId, record) => {
+            if (baseId === poller.target.baseId) {
+                subscription.writes.set(record.id, { signature: poller.watcher.signature(record), at: Date.now() });
+            }
+        });
+        // A lost stream cannot deliver the replies that Hercules is awaiting.
+        this.pending.set(id, setTimeout(() => this.cancel(id), 10 * 60_000).unref());
+        try {
+            await this.action.executeFlowWithId(id, flowId, checkedResult(payload));
+        } catch (error) {
+            if (!poller.stopped) this.reportError(`flow ${flowId} failed.`, error);
+        } finally {
+            clearTimeout(this.pending.get(id));
+            this.pending.delete(id);
+            writeObservers.delete(id);
+        }
+    }
+
+    private cancel(id: string) {
+        clearTimeout(this.pending.get(id));
+        this.pending.delete(id);
+        writeObservers.delete(id);
+        this.action.resolveExecutionResponse(id, { oneofKind: undefined });
     }
 
     private schedule(key: string, poller: Poller): void {

@@ -1,10 +1,10 @@
 import { Description, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
 import { requireId } from "../../client.js";
-import { parseFieldMap } from "../../helpers.js";
+import { checkedResult, handleAirtableError, parseFieldMap } from "../../helpers.js";
 import { AirtableFieldMapType } from "../../data_types/airtableFieldMap.js";
 
 @Identifier("airtableCreateFieldMap")
-@Signature("(field: string, value: string, fields?: AIRTABLE_FIELD_MAP): AIRTABLE_FIELD_MAP")
+@Signature("(field: string, value: string, fields?: AIRTABLE_FIELD_MAP | string): AIRTABLE_FIELD_MAP")
 @Name({ code: "en-US", content: "Set Airtable field" })
 @DisplayIcon("simple:airtable")
 @DisplayMessage({ code: "en-US", content: "Set field ${field}" })
@@ -37,9 +37,13 @@ import { AirtableFieldMapType } from "../../data_types/airtableFieldMap.js";
     optional: true,
 })
 export class AirtableCreateFieldMapFunction {
-    run(_context: unknown, field: string, value: unknown, fields?: AirtableFieldMapType | string): AirtableFieldMapType {
-        const base = fields === undefined || fields === null || fields === "" ? {} : parseFieldMap(fields);
-        return { ...base, [requireId(field, "field")]: cellValue(value) };
+    async run(_context: unknown, field: string, value: unknown, fields?: AirtableFieldMapType | string): Promise<AirtableFieldMapType> {
+        try {
+            const base = fields === undefined || fields === null || fields === "" ? {} : parseFieldMap(fields);
+            return checkedResult({ ...base, [requireId(field, "field")]: cellValue(value) });
+        } catch (error) {
+            return handleAirtableError(error, "AIRTABLE_CREATE_FIELD_MAP_FAILED", "Failed to prepare the Airtable input.");
+        }
     }
 }
 

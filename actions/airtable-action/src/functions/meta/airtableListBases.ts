@@ -1,6 +1,6 @@
-import { Description, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
-import { airtableRequest } from "../../client.js";
-import { handleAirtableError } from "../../helpers.js";
+import { Description, type FunctionContext, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
+import { accountFor, airtableRequest } from "../../client.js";
+import { checkedResult, handleAirtableError } from "../../helpers.js";
 import { AirtableBaseType } from "../../data_types/airtableBase.js";
 import { API_TOKEN_PARAMETER } from "../parameters.js";
 
@@ -16,14 +16,15 @@ import { API_TOKEN_PARAMETER } from "../parameters.js";
 @Description({ code: "en-US", content: "List the bases the token can access." })
 @Parameter(API_TOKEN_PARAMETER)
 export class AirtableListBasesFunction {
-    async run(_context: unknown, apiToken: string): Promise<AirtableBaseType[]> {
+    async run(context: FunctionContext | undefined, apiToken: string): Promise<AirtableBaseType[]> {
         try {
+            const account = accountFor(apiToken, context?.matchedConfig);
             const bases: AirtableBaseType[] = [];
             let offset: string | undefined;
 
             do {
                 const page = await airtableRequest<{ bases: AirtableBaseType[]; offset?: string }>(
-                    apiToken,
+                    account,
                     "/meta/bases",
                     { query: { offset } }
                 );
@@ -37,7 +38,7 @@ export class AirtableListBasesFunction {
                 offset = page.offset;
             } while (offset);
 
-            return bases;
+            return checkedResult(bases);
         } catch (error) {
             return handleAirtableError(error, "AIRTABLE_LIST_BASES_FAILED", "Failed to list the Airtable bases.");
         }

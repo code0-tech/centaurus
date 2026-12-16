@@ -1,6 +1,6 @@
-import { Description, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
-import { airtableRequest, recordPath } from "../../client.js";
-import { handleAirtableError, mapRecord, RawAirtableRecord } from "../../helpers.js";
+import { Description, type FunctionContext, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
+import { accountFor, airtableRequest, recordPath } from "../../client.js";
+import { checkedResult, handleAirtableError, mapRecord, RawAirtableRecord } from "../../helpers.js";
 import { AirtableRecordType } from "../../data_types/airtableRecord.js";
 import { API_TOKEN_PARAMETER, BASE_ID_PARAMETER, RECORD_ID_PARAMETER, TABLE_ID_PARAMETER } from "../parameters.js";
 
@@ -17,14 +17,17 @@ import { API_TOKEN_PARAMETER, BASE_ID_PARAMETER, RECORD_ID_PARAMETER, TABLE_ID_P
 @Parameter(RECORD_ID_PARAMETER)
 export class AirtableGetRecordFunction {
     async run(
-        _context: unknown,
+        context: FunctionContext | undefined,
         apiToken: string,
         baseId: string,
         tableId: string,
         recordId: string
     ): Promise<AirtableRecordType> {
         try {
-            return mapRecord(await airtableRequest<RawAirtableRecord>(apiToken, recordPath(baseId, tableId, recordId)));
+            const account = accountFor(apiToken, context?.matchedConfig);
+            const path = recordPath(baseId, tableId, recordId);
+            const record = await airtableRequest<RawAirtableRecord>(account, path);
+            return checkedResult(mapRecord(record));
         } catch (error) {
             return handleAirtableError(error, "AIRTABLE_GET_RECORD_FAILED", "Failed to read the Airtable record.");
         }

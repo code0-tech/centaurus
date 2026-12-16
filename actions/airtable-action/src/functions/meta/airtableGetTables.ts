@@ -1,6 +1,6 @@
-import { Description, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
-import { airtableRequest, requireId } from "../../client.js";
-import { handleAirtableError } from "../../helpers.js";
+import { Description, type FunctionContext, DisplayIcon, DisplayMessage, Documentation, Identifier, Name, Parameter, Signature } from "@code0-tech/hercules";
+import { accountFor, airtableRequest, requireId } from "../../client.js";
+import { checkedResult, handleAirtableError } from "../../helpers.js";
 import { AirtableTableType } from "../../data_types/airtableTable.js";
 import { API_TOKEN_PARAMETER, BASE_ID_PARAMETER } from "../parameters.js";
 
@@ -26,14 +26,15 @@ interface RawTable {
 @Parameter(API_TOKEN_PARAMETER)
 @Parameter(BASE_ID_PARAMETER)
 export class AirtableGetTablesFunction {
-    async run(_context: unknown, apiToken: string, baseId: string): Promise<AirtableTableType[]> {
+    async run(context: FunctionContext | undefined, apiToken: string, baseId: string): Promise<AirtableTableType[]> {
         try {
+            const account = accountFor(apiToken, context?.matchedConfig);
             const response = await airtableRequest<{ tables: RawTable[] }>(
-                apiToken,
+                account,
                 `/meta/bases/${encodeURIComponent(requireId(baseId, "base id"))}/tables`
             );
 
-            return (response.tables ?? []).map(mapTable);
+            return checkedResult((response.tables ?? []).map(mapTable));
         } catch (error) {
             return handleAirtableError(error, "AIRTABLE_GET_TABLES_FAILED", "Failed to read the Airtable tables.");
         }

@@ -5,15 +5,16 @@ import { Description, DisplayIcon, DisplayMessage, EventSetting, Identifier, Nam
 @Name({ code: "en-US", content: "Airtable record created" })
 @Description({
     code: "en-US",
-    content: "Triggered when a record is created in a table. The table is checked for new records once a minute by default.",
+    content: "Triggered when a record is created in a table. Ignores records created by this flow. The table is checked once a minute by default.",
 })
 @DisplayMessage({ code: "en-US", content: "Airtable record created" })
 @Signature("(apiToken: string, baseId: string, tableId: string): AIRTABLE_RECORD")
 @EventSetting({
     identifier: "apiToken",
+    defaultValue: "",
     name: [{ code: "en-US", content: "Personal access token" }],
     description: [
-        { code: "en-US", content: "An Airtable personal access token that can read the table (scope data.records:read)." },
+        { code: "en-US", content: "Empty uses the project token and endpoint. A personal token here reads the table directly from Airtable." },
     ],
 })
 @EventSetting({

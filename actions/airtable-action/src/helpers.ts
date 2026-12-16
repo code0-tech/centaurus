@@ -1,5 +1,7 @@
 import { PlainValue, RuntimeError } from "@code0-tech/hercules";
-import { airtableRequest, tablePath } from "./client.js";
+import { Value } from "@code0-tech/tucana/shared";
+import { constructValue } from "@code0-tech/tucana/helpers";
+import { type AirtableAccount, airtableRequest, tablePath } from "./client.js";
 import { AirtableFieldMapType } from "./data_types/airtableFieldMap.js";
 import { AirtableRecordType } from "./data_types/airtableRecord.js";
 import { AirtableSortType } from "./data_types/airtableSort.js";
@@ -9,16 +11,32 @@ export const MAX_RECORDS_PER_WRITE = 10;
 /** Airtable returns at most 100 records per page. */
 export const MAX_PAGE_SIZE = 100;
 
+// NATS defaults to 1 MiB. Leave room for the execution ID, timestamps and
+// protobuf wrappers that Hercules and Aquila add to the value.
+const MAX_RESULT_BYTES = 1024 * 1024 - 1024;
+
+export function resultBytes(value: PlainValue, previous = 0): number {
+    const bytes = previous + Value.toBinary(constructValue(value)).byteLength;
+    if (bytes > MAX_RESULT_BYTES) {
+        throw new RuntimeError("AIRTABLE_RESULT_TOO_LARGE", "The Airtable result is too large. Request fewer or smaller records.");
+    }
+    return bytes;
+}
+
+export function checkedResult<T extends PlainValue>(value: T): T {
+    resultBytes(value);
+    return value;
+}
+
 export interface RawAirtableRecord {
     id: string;
     createdTime: string;
     fields?: Record<string, unknown>;
 }
 
-export function handleAirtableError(error: any, fallbackCode: string, fallbackMessage: string): never {
+export function handleAirtableError(error: unknown, fallbackCode: string, fallbackMessage: string): never {
     if (error instanceof RuntimeError) throw error;
-    if (typeof error === "string") throw new RuntimeError(fallbackCode, error);
-    throw new RuntimeError(fallbackCode, error?.message || fallbackMessage);
+    throw new RuntimeError(fallbackCode, fallbackMessage);
 }
 
 /**
@@ -123,7 +141,7 @@ export interface ListRecordsOptions {
  * so a long formula does not run into URL length limits.
  */
 export async function listRecords(
-    apiToken: string,
+    account: AirtableAccount | string,
     baseId: string,
     tableId: string,
     options: ListRecordsOptions = {}
@@ -131,6 +149,7 @@ export async function listRecords(
     const path = `${tablePath(baseId, tableId)}/listRecords`;
     const records: AirtableRecordType[] = [];
     let offset: string | undefined;
+    let bytes = 0;
 
     do {
         const remaining = options.maxRecords === undefined ? MAX_PAGE_SIZE : options.maxRecords - records.length;
@@ -143,12 +162,16 @@ export async function listRecords(
             ...(offset ? { offset } : {}),
         };
 
-        const page = await airtableRequest<{ records: RawAirtableRecord[]; offset?: string }>(apiToken, path, {
+        const page = await airtableRequest<{ records: RawAirtableRecord[]; offset?: string }>(account, path, {
             method: "POST",
             body,
         });
 
-        records.push(...(page.records ?? []).map(mapRecord));
+        const rows = page.records.map(mapRecord);
+        // Only a list node sends the accumulated result as a single message.
+        // The polling manager delivers each row separately.
+        if (options.maxRecords !== undefined) bytes = resultBytes({ records: rows }, bytes);
+        records.push(...rows);
         offset = page.offset;
     } while (offset && (options.maxRecords === undefined || records.length < options.maxRecords));
 

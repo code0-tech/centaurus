@@ -1,10 +1,11 @@
 import "reflect-metadata";
 import { EventEmitter } from "node:events";
-import { Action, CodeZeroEvent } from "@code0-tech/hercules";
+import { Action, CodeZeroEvent, type FunctionContext } from "@code0-tech/hercules";
 import type { ActionFlow } from "@code0-tech/tucana/aquila";
 import { constructValue } from "@code0-tech/tucana/helpers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { written, writeObservers } from "../src/writes.js";
 import { AirtableRecordType } from "../src/data_types/airtableRecord.js";
 import { AirtablePollingManager, pollIntervalMs, targetOf } from "../src/polling.js";
 import { ListRecordsFn, watchKey, WatchTarget } from "../src/watcher.js";
@@ -28,12 +29,18 @@ const table = { apiToken: "pat", baseId: "appX", tableId: "tblY" };
 /** Just enough of an Action: flows, events and fire. */
 function fakeAction(flows: ActionFlow[] = []) {
     const emitter = new EventEmitter();
+    const fire = vi.fn(async (_flowId: bigint, _payload?: unknown) => null);
+    let nextId = 0;
     const action = {
+        configs: new Map(),
+        reserveExecutionId: () => String(++nextId),
+        resolveExecutionResponse: vi.fn(),
+        executeFlowWithId: vi.fn((_id: string, flowId: bigint, payload?: unknown) => fire(flowId, payload)),
         flows: new Map(flows.map((entry) => [entry.flowId, entry])),
         on: emitter.on.bind(emitter),
         off: emitter.off.bind(emitter),
         emit: emitter.emit.bind(emitter),
-        fire: vi.fn(async (_flowId: bigint, _payload?: unknown) => null),
+        fire,
     };
     return action as typeof action & Action;
 }
@@ -154,6 +161,97 @@ describe("AirtablePollingManager", () => {
         // The overlap returns the record again; it is not reported twice.
         await vi.advanceTimersByTimeAsync(INTERVAL);
         expect(action.fire).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not deliver older rows to a flow that joins an existing poller", async () => {
+        const action = fakeAction([flow(1, "AirtableRecordCreated", table)]);
+        const { tables } = startManager(action);
+        tables.answers.set("pat", [record("before", 10_000), record("after", 40_000)]);
+        await vi.advanceTimersByTimeAsync(30_000);
+        action.flows.set(2n, flow(2, "AirtableRecordCreated", table));
+        action.emit(CodeZeroEvent.flowUpdated);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(action.fire.mock.calls.filter(([id]) => id === 2n)).toEqual([[2n, record("after", 40_000)]]);
+        expect(action.fire.mock.calls.filter(([id]) => id === 1n)).toHaveLength(2);
+    });
+
+    it("limits the first update delivery to edits after each flow joined", async () => {
+        const action = fakeAction([flow(1, "AirtableRecordUpdated", table)]);
+        const before = record("edited-at-10s", -60_000);
+        const after = record("edited-at-40s", -60_000);
+        const listRecords = vi.fn(async (_: WatchTarget, formula: string) =>
+            formula.includes("12:00:30") ? [after] : [before, after]);
+        manager = new AirtablePollingManager(action, { intervalMs: INTERVAL, listRecords });
+        manager.start();
+        await vi.advanceTimersByTimeAsync(30_000);
+        for (const id of [2, 3]) action.flows.set(BigInt(id), flow(id, "AirtableRecordUpdated", table));
+        action.emit(CodeZeroEvent.flowUpdated);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(action.fire.mock.calls).toEqual([[1n, before], [1n, after], [2n, after], [3n, after]]);
+        expect(listRecords).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(INTERVAL);
+        expect(listRecords).toHaveBeenCalledTimes(3);
+        expect(action.fire).toHaveBeenCalledTimes(4);
+    });
+
+    it("only suppresses writes from the flow that created the record", async () => {
+        const action = fakeAction([flow(1, "AirtableRecordCreated", table), flow(2, "AirtableRecordCreated", table)]);
+        const { tables } = startManager(action);
+        const followUp = record("follow-up", 70_000);
+        action.executeFlowWithId.mockImplementationOnce(async (executionId, flowId, payload) => {
+            written({ executionId } as FunctionContext, "appX", followUp);
+            return action.fire(flowId, payload);
+        });
+        tables.answers.set("pat", [record("initial", 10_000)]);
+        await vi.advanceTimersByTimeAsync(INTERVAL);
+        tables.answers.set("pat", [followUp]);
+        await vi.advanceTimersByTimeAsync(INTERVAL);
+        expect(action.fire.mock.calls.map(([id]) => id)).toEqual([1n, 2n, 2n]);
+        expect(writeObservers.size).toBe(0);
+    });
+
+    it("delivers a later external edit after a flow updates its own record", async () => {
+        const action = fakeAction([flow(1, "AirtableRecordUpdated", table)]);
+        const { tables } = startManager(action);
+        const initial = record("row", -10_000);
+        const changed = { ...initial, fields: { Name: "Internal" } };
+        action.executeFlowWithId.mockImplementationOnce(async (executionId, flowId, payload) => {
+            written({ executionId } as FunctionContext, "appX", changed);
+            return action.fire(flowId, payload);
+        });
+        tables.answers.set("pat", [initial]);
+        await vi.advanceTimersByTimeAsync(INTERVAL);
+        tables.answers.set("pat", [changed]);
+        await vi.advanceTimersByTimeAsync(INTERVAL);
+        tables.answers.set("pat", [{ ...initial, fields: { Name: "External" } }]);
+        await vi.advanceTimersByTimeAsync(INTERVAL);
+        expect(action.fire).toHaveBeenCalledTimes(2);
+        expect(action.fire).toHaveBeenLastCalledWith(1n, expect.objectContaining({ fields: { Name: "External" } }));
+    });
+
+    it("switches project credentials on module updates without dispatching an old request", async () => {
+        const action = fakeAction([flow(1, "AirtableRecordCreated", { baseId: "appX", tableId: "tblY" })]);
+        const { manager, tables } = startManager(action);
+        expect(manager.activeKeys).toEqual([]);
+        const configure = (token: string) => {
+            action.configs.set(1n, {
+                projectId: 1n,
+                configValues: [],
+                findConfig: (id: string) => id === "api_token" ? token : "https://proxy.example/v0",
+            });
+            action.emit(CodeZeroEvent.moduleUpdated);
+        };
+        configure("old");
+        tables.answers.set("old", [record("stale", 100)]);
+        const pending = manager.poll(manager.activeKeys[0]);
+        configure("new");
+        await pending;
+        expect(action.fire).not.toHaveBeenCalled();
+        tables.answers.set("new", [record("current", 200)]);
+        await vi.advanceTimersByTimeAsync(INTERVAL);
+        expect(tables.asked.map((t) => t.apiToken)).toEqual(["old", "new"]);
+        expect(tables.asked[1].endpointUrl).toEqual("https://proxy.example/v0");
+        expect(action.fire).toHaveBeenCalledTimes(1);
     });
 
     it("polls on the interval, one poll at a time", async () => {

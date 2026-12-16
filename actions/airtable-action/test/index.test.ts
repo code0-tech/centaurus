@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RuntimeError } from "@code0-tech/hercules";
+import { type FunctionContext, RuntimeError } from "@code0-tech/hercules";
 
 import { airtableRequest, transport } from "../src/client.js";
 import { formulaDate, formulaField, formulaString, listRecords, parseFieldMap, parseFieldMapList, parseSort } from "../src/helpers.js";
@@ -102,6 +102,30 @@ describe("personal access token", () => {
         expect(calls).toHaveLength(0);
     });
 
+    it("uses the project account only when the token is empty", async () => {
+        const settings = new Map([["api_token", "project"], ["endpoint_url", "https://proxy.example/v0/"]]);
+        const context = { matchedConfig: { findConfig: (id: string) => settings.get(id) } } as FunctionContext;
+        const fn = new AirtableGetRecordFunction();
+        respond(200, record("rec1"));
+        respond(200, record("rec2"));
+        await fn.run(context, "", "app", "tbl", "rec1");
+        await fn.run(context, "direct", "app", "tbl", "rec2");
+        expect(calls.map(({ url, headers }) => [url.href, headers.Authorization])).toEqual([
+            ["https://proxy.example/v0/app/tbl/rec1", "Bearer project"],
+            ["https://api.airtable.com/v0/app/tbl/rec2", "Bearer direct"],
+        ]);
+        settings.set("endpoint_url", "http://insecure.example/v0");
+        await expect(fn.run(context, "", "app", "tbl", "rec3")).rejects.toMatchObject({ code: "AIRTABLE_INVALID_ENDPOINT" });
+        expect(calls).toHaveLength(2);
+    });
+
+    it("never exposes header values in errors", async () => {
+        await expect(airtableRequest("private\nvalue", "/meta/bases")).rejects.toMatchObject({ code: "AIRTABLE_MISSING_API_TOKEN" });
+        expect(calls).toHaveLength(0);
+        vi.mocked(transport.fetch).mockRejectedValueOnce(new Error("invalid header Bearer private"));
+        await expect(airtableRequest("private", "/meta/bases")).rejects.not.toThrow(/private/);
+    });
+
     it("is sent as bearer token", async () => {
         respond(200, { bases: [] });
         await new AirtableListBasesFunction().run(undefined, " patABC ");
@@ -123,8 +147,8 @@ describe("client", () => {
         const error: any = await airtableRequest("pat", "/app/tbl").catch((e) => e);
         expect(error).toBeInstanceOf(RuntimeError);
         expect(error.code).toEqual(code);
-        expect(error.message).toContain("SOME_TYPE");
-        expect(error.message).toContain("(GET /v0/app/tbl)");
+        expect(error.message).not.toContain("SOME_TYPE");
+        expect(error.message).not.toContain("Something went wrong");
     });
 
     it("understands the short error form", async () => {
@@ -169,22 +193,22 @@ describe("field maps", () => {
         expect(parseFieldMapList([{ Name: "A" }, { fields: { Name: "B" } }])).toEqual([{ Name: "A" }, { Name: "B" }]);
     });
 
-    it("is built field by field", () => {
+    it("is built field by field", async () => {
         const fn = new AirtableCreateFieldMapFunction();
-        const first = fn.run(undefined, "Name", "Ada");
-        const second = fn.run(undefined, "Age", 36, first);
+        const first = await fn.run(undefined, "Name", "Ada");
+        const second = await fn.run(undefined, "Age", 36, first);
 
         expect(second).toEqual({ Name: "Ada", Age: 36 });
         expect(first).toEqual({ Name: "Ada" });
     });
 
-    it("reads a JSON list as list and keeps other text as text", () => {
+    it("reads a JSON list as list and keeps other text as text", async () => {
         const fn = new AirtableCreateFieldMapFunction();
 
-        expect(fn.run(undefined, "Tasks", ' ["recA", "recB"] ')).toEqual({ Tasks: ["recA", "recB"] });
-        expect(fn.run(undefined, "Progress", "0.5")).toEqual({ Progress: "0.5" });
-        expect(fn.run(undefined, "Note", "[draft")).toEqual({ Note: "[draft" });
-        expect(fn.run(undefined, "Note", "[not json]")).toEqual({ Note: "[not json]" });
+        expect(await fn.run(undefined, "Tasks", ' ["recA", "recB"] ')).toEqual({ Tasks: ["recA", "recB"] });
+        expect(await fn.run(undefined, "Progress", "0.5")).toEqual({ Progress: "0.5" });
+        expect(await fn.run(undefined, "Note", "[draft")).toEqual({ Note: "[draft" });
+        expect(await fn.run(undefined, "Note", "[not json]")).toEqual({ Note: "[not json]" });
     });
 });
 
@@ -214,8 +238,8 @@ describe("sort", () => {
         expect(parseSort(undefined)).toBeUndefined();
     });
 
-    it("rejects an unknown direction", () => {
-        expect(() => new AirtableCreateSortFunction().run(undefined, "Name", "up")).toThrow(RuntimeError);
+    it("rejects an unknown direction", async () => {
+        await expect(new AirtableCreateSortFunction().run(undefined, "Name", "up")).rejects.toMatchObject({ code: "AIRTABLE_INVALID_SORT" });
     });
 });
 
@@ -309,6 +333,17 @@ describe("listing", () => {
             view: "Grid view",
             sort: [{ field: "Name", direction: "desc" }],
         });
+    });
+
+    it("fails before requesting more pages when a list cannot fit through Aquila", async () => {
+        respond(200, {
+            records: Array.from({ length: 100 }, (_, i) => record("rec" + i, { Note: "x".repeat(12_000) })),
+            offset: "more",
+        });
+        await expect(new AirtableListRecordsFunction().run(
+            undefined, "pat", "appX", "tblY", undefined, undefined, undefined, 200
+        )).rejects.toMatchObject({ code: "AIRTABLE_RESULT_TOO_LARGE" });
+        expect(calls).toHaveLength(1);
     });
 
     it("follows the offset until the limit", async () => {
@@ -412,10 +447,10 @@ describe("metadata", () => {
 });
 
 describe("attachments", () => {
-    it("adds files to the field, one call at a time", () => {
+    it("adds files to the field, one call at a time", async () => {
         const fn = new AirtableAddAttachmentFunction();
-        const first = fn.run(undefined, "Files", "https://example.com/a.pdf", " a.pdf ");
-        const second = fn.run(undefined, "Files", "https://example.com/b.png", undefined, first);
+        const first = await fn.run(undefined, "Files", "https://example.com/a.pdf", " a.pdf ");
+        const second = await fn.run(undefined, "Files", "https://example.com/b.png", undefined, first);
 
         expect(first).toEqual({ Files: [{ url: "https://example.com/a.pdf", filename: "a.pdf" }] });
         expect(second).toEqual({
@@ -423,17 +458,17 @@ describe("attachments", () => {
         });
     });
 
-    it("keeps the other fields of the map", () => {
-        const fields = new AirtableCreateFieldMapFunction().run(undefined, "Status", "Completed");
+    it("keeps the other fields of the map", async () => {
+        const fields = await new AirtableCreateFieldMapFunction().run(undefined, "Status", "Completed");
 
-        expect(new AirtableAddAttachmentFunction().run(undefined, "Files", "https://example.com/a.pdf", "", fields)).toEqual({
+        expect(await new AirtableAddAttachmentFunction().run(undefined, "Files", "https://example.com/a.pdf", "", fields)).toEqual({
             Status: "Completed",
             Files: [{ url: "https://example.com/a.pdf" }],
         });
     });
 
-    it("needs a public url", () => {
-        expect(() => new AirtableAddAttachmentFunction().run(undefined, "Files", "file:///etc/passwd")).toThrow(
+    it("needs a public url", async () => {
+        await expect(new AirtableAddAttachmentFunction().run(undefined, "Files", "file:///etc/passwd")).rejects.toThrow(
             RuntimeError
         );
     });
