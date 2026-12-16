@@ -1,5 +1,5 @@
 import "reflect-metadata"
-import { Action, CodeZeroEvent } from "@code0-tech/hercules"
+import { Action, CodeZeroEvent, isExportMode } from "@code0-tech/hercules"
 
 import { HubSpotContactDataType } from "./data_types/hubspotContact.js"
 import { HubSpotDealDataType } from "./data_types/hubspotDeal.js"
@@ -36,10 +36,11 @@ import { HubSpotVerifyWebhookSignatureFunction } from "./functions/hubspotVerify
 import { HubSpotCreateSearchFilterFunction } from "./functions/utils/hubspotCreateSearchFilterFunction.js"
 import { HubSpotCreateAssociationTypeFunction } from "./functions/utils/hubspotCreateAssociationTypeFunction.js"
 
+const aquilaUrl = process.env.HERCULES_AQUILA_URL ?? process.env.AQUILA_URL ?? "localhost:50051"
 const action = new Action(
-    process.env.ACTION_ID ?? "hubspot-action",
-    process.env.VERSION ?? "1.0.0",
-    process.env.AQUILA_URL ?? "127.0.0.1:8081",
+    process.env.HERCULES_ACTION_ID ?? process.env.ACTION_ID ?? "hubspot-action",
+    process.env.HERCULES_SDK_VERSION ?? process.env.VERSION ?? "0.0.0",
+    aquilaUrl,
     "code0-tech",
     "simple:hubspot",
     "HubSpot CRM integration: react to contact/deal/company/form webhooks and create, update, search, associate, and annotate CRM records via the HubSpot CRM v3 API.",
@@ -84,27 +85,23 @@ action.registerRuntimeFunction(HubSpotVerifyWebhookSignatureFunction)
 action.registerRuntimeFunction(HubSpotCreateSearchFilterFunction)
 action.registerRuntimeFunction(HubSpotCreateAssociationTypeFunction)
 
-action.on(CodeZeroEvent.connected, () => {
-    console.log("Connected to aquila")
-})
-
-action.on(CodeZeroEvent.error, (error: Error) => {
-    console.error("Stream error:", error.message)
-    console.log("Attempting to reconnect in 5s...")
-    setTimeout(() => {
-        action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-            action.emit(CodeZeroEvent.error, err)
-        })
-    }, 5000)
-})
-
-action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-    action.emit(CodeZeroEvent.error, err)
-})
-
-action.on(CodeZeroEvent.moduleUpdated, (message: any) => {
-    console.dir(message, { depth: null })
-    console.dir(action.configs.values(), { depth: null })
-})
+if (!isExportMode()) {
+    const authToken = process.env.HERCULES_AUTH_TOKEN ?? process.env.AUTH_TOKEN ?? ""
+    action.on(CodeZeroEvent.connected, () => console.log("Connected to Aquila"))
+    // Some SDK errors affect a single execution. Only reconnect when the
+    // stream itself ends, including a clean server shutdown.
+    action.on(CodeZeroEvent.error, () => console.error("Aquila reported an action error."))
+    async function runAquila() {
+        for (;;) {
+            try {
+                await action.connect(authToken, aquilaUrl)
+            } catch {
+                console.error("Aquila connection failed.")
+            }
+            await new Promise(resolve => setTimeout(resolve, 5000))
+        }
+    }
+    void runAquila()
+}
 
 export { action }
