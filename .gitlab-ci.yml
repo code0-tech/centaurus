@@ -21,6 +21,7 @@ include:
       entrypoint: [ "sh", "-c", "dockerd-entrypoint.sh $DOCKER_OPTIONS" ]
 
 .node-actions:
+  - airtable-action
   - gls-action
   - shopify-action
   - woocommerce-action
