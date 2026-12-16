@@ -1,0 +1,9 @@
+{
+  "title": "Developed Actions",
+  "description": "Centaurus",
+  "root": true,
+  "pages": [
+    "index",
+    "action-guidelines"
+  ]
+}
