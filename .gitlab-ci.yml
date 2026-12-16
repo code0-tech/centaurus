@@ -30,6 +30,7 @@ include:
   - s3-action
   - smtp-action
   - github-action
+  - hubspot-action
   - ai-action
   - discord-action
   - slack-action

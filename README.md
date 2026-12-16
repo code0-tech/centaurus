@@ -60,7 +60,7 @@ Every action reads the same base settings for the connection to your runtime.
 | `HERCULES_AUTH_TOKEN` | Token used to authenticate against the runtime. | `""` |
 | `HERCULES_AQUILA_URL` | Address of the runtime the action connects to. | `"localhost:50051"` |
 | `HERCULES_ACTION_ID` | Identifier the action registers itself under. | `"<action-name>"` |
-| `HERCULES_SDK_VERSION` | Version of the SDK the action was built with. | `"0.0.0"` |
+| `HERCULES_SDK_VERSION` | Version of the SDK the action was built with. | `"1.9.0"` for HubSpot and REST, otherwise action-specific |
 
 Anything beyond that belongs to the action itself and is documented in its own README.
 

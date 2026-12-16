@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-hercules-sdk = { version = "1.9.0" }
+hercules-sdk = { version = "1.9.*" }
 tucana = { version = "0.0.86", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 tokio-stream = "0.1"
@@ -22,6 +22,7 @@ percent-encoding = "2.3"
 form_urlencoded = "1.2"
 base64 = "0.22"
 ring = "0.17"
+subtle = "2.6"
 lupus = "0.0.2"
 jsonschema = "0.46"
 

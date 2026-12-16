@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
     // A closed string union with `undefined`/`null` isn't representable via
     // schemars/JSON Schema on a Rust type, so the structural type is
     // hand-written to match code0-definition's reference exactly.
-    type_override = "'Bearer JWT' | 'Bearer static' | 'Basic' | undefined | null"
+    type_override = "'Bearer JWT' | 'Bearer static' | 'Basic' | 'HubSpot' | undefined | null"
 )]
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
@@ -26,7 +26,7 @@ pub struct RestAuthType(pub String);
     // A generic-conditional type keyed off `REST_AUTH_TYPE`'s value isn't
     // representable via schemars either, so it's hand-written to match the
     // reference.
-    type_override = "T extends 'Basic' ? { username: string, password: string } : T extends undefined ? undefined : T extends null ? null : string"
+    type_override = "T extends 'HubSpot' ? { clientSecret: string, requestUrl: string } : T extends 'Basic' ? { username: string, password: string } : T extends undefined ? undefined : T extends null ? null : string"
 )]
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
@@ -38,12 +38,13 @@ pub struct RestAuthValue(pub serde_json::Value);
     display_message(en_US = "Rest Adapter Input"),
     alias(en_US = "http;rest;adapter;input"),
     generic_keys("T"),
-    type_override = "{ payload: T, headers: OBJECT<{}>, query_params: OBJECT<{}>, path_params: OBJECT<{}> }",
+    type_override = "{ payload: T, raw_body?: string, headers: OBJECT<{}>, query_params: OBJECT<{}>, path_params: OBJECT<{}> }",
     linked_data_type_identifiers("OBJECT")
 )]
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct RestAdapterInput {
     pub payload: serde_json::Value,
+    pub raw_body: Option<String>,
     pub headers: std::collections::HashMap<String, String>,
     pub query_params: std::collections::HashMap<String, String>,
     pub path_params: std::collections::HashMap<String, String>,

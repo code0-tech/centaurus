@@ -1,0 +1,13 @@
+{
+  "name": "hubspot",
+  "identifier": "hubspot-action",
+  "description": "Create, update, search and link HubSpot CRM records, add notes and react to signed webhooks.",
+  "deployment": {
+    "docker": {
+      "image": "ghcr.io/code0-tech/centaurus/ci-builds/hubspot-action"
+    }
+  },
+  "dependencies": [
+    "rest-action"
+  ]
+}

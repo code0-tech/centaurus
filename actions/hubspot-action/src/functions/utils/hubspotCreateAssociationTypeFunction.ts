@@ -1,0 +1,30 @@
+import { handleHubSpotError } from "../../helpers.js";
+import {
+    Description, DisplayIcon, DisplayMessage, Documentation,
+    Identifier, Name, Parameter, Signature,
+} from "@code0-tech/hercules";
+import { HubSpotAssociation, HubSpotAssociationSchema } from "../../data_types/hubspotAssociation.js";
+
+@Identifier("hubspotCreateAssociationType")
+@DisplayIcon("simple:hubspot")
+@Signature("(associationTypeId: number, associationCategory?: string): HUBSPOT_ASSOCIATION")
+@Name({ code: "en-US", content: "Create association type" })
+@DisplayMessage({ code: "en-US", content: "Create HubSpot association type ${associationTypeId}" })
+@Documentation({ code: "en-US", content: "Builds a HubSpot association type (`HUBSPOT_ASSOCIATION`) for Associate objects. Category is HUBSPOT_DEFINED (default) for built-in types, or USER_DEFINED / INTEGRATOR_DEFINED for custom association labels. The type ids are listed in the HubSpot associations API docs." })
+@Description({ code: "en-US", content: "Creates a HubSpot association type." })
+@Parameter({ runtimeName: "associationTypeId", name: [{ code: "en-US", content: "Association type id" }], description: [{ code: "en-US", content: "The numeric association type id, e.g. 3 for deal to contact." }] })
+@Parameter({ runtimeName: "associationCategory", name: [{ code: "en-US", content: "Category" }], description: [{ code: "en-US", content: "HUBSPOT_DEFINED (default), USER_DEFINED or INTEGRATOR_DEFINED." }], optional: true })
+export class HubSpotCreateAssociationTypeFunction {
+    async run(_context: unknown, associationTypeId: number, associationCategory?: string): Promise<HubSpotAssociation> {
+        try {
+            return HubSpotAssociationSchema.parse({
+                associationCategory: (associationCategory || "HUBSPOT_DEFINED").toUpperCase(),
+                associationTypeId,
+            });
+        } catch (error) {
+            handleHubSpotError(error, "HUBSPOT_INVALID_ASSOCIATION_TYPE",
+                "Use a positive integer type ID and a category of HUBSPOT_DEFINED, USER_DEFINED or INTEGRATOR_DEFINED."
+            );
+        }
+    }
+}
