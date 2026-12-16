@@ -67,9 +67,9 @@ describe("HubSpot CRM writes", () => {
 describe("filter operands", () => {
     it("rejects incomplete filters before search, whether built or supplied directly", async () => {
         const builder = new HubSpotCreateSearchFilterFunction();
-        expect(() => builder.run(undefined, "email", "EQ")).toThrow();
-        expect(() => builder.run(undefined, "amount", "BETWEEN", "1")).toThrow();
-        expect(builder.run(undefined, "email", "HAS_PROPERTY")).toEqual({ propertyName: "email", operator: "HAS_PROPERTY" });
+        await expect(builder.run(undefined, "email", "EQ")).rejects.toThrow();
+        await expect(builder.run(undefined, "amount", "BETWEEN", "1")).rejects.toThrow();
+        expect(await builder.run(undefined, "email", "HAS_PROPERTY")).toEqual({ propertyName: "email", operator: "HAS_PROPERTY" });
         await expect(searchObjects("contacts", [{ propertyName: "email", operator: "EQ" }],
             undefined, undefined, undefined, "local")).rejects.toMatchObject({ code: "HUBSPOT_INVALID_SEARCH_FILTER" });
         expect(search).not.toHaveBeenCalled();

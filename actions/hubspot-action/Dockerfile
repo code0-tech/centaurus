@@ -2,7 +2,7 @@ FROM node:24-alpine
 
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
+COPY package.json package-lock.json ./
 
 # Pins npm to the version package.json declares, so the lock is read by the
 # same npm that wrote it.
@@ -10,7 +10,8 @@ RUN corepack enable npm
 
 RUN npm ci
 
-COPY . .
+COPY tsconfig.json vite.config.ts ./
+COPY src ./src
 
 RUN npm run build
 

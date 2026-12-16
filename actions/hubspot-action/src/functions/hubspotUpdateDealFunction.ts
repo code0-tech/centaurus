@@ -7,18 +7,18 @@ import { HubSpotDeal } from "../data_types/hubspotDeal.js";
 
 @Identifier("hubspotUpdateDeal")
 @DisplayIcon("simple:hubspot")
-@Signature("(AccessToken: string, DealId: string, Properties: OBJECT<{ [key: string]: string | number | boolean }>): HUBSPOT_DEAL")
+@Signature("(accessToken: string, dealId: string, properties: OBJECT<{ [key: string]: string | number | boolean }>): HUBSPOT_DEAL")
 @Name({ code: "en-US", content: "Update deal" })
-@DisplayMessage({ code: "en-US", content: "Update HubSpot deal ${DealId}" })
+@DisplayMessage({ code: "en-US", content: "Update HubSpot deal ${dealId}" })
 @Documentation({ code: "en-US", content: "Updates an existing HubSpot deal. Provide the properties to change (e.g. dealstage, amount) as key/value pairs (internal property name -> value)." })
 @Description({ code: "en-US", content: "Updates an existing HubSpot deal." })
-@Parameter({ runtimeName: "AccessToken", name: [{ code: "en-US", content: "Access token" }], description: [{ code: "en-US", content: "Private-app access token (Bearer) of the HubSpot account to use." }] })
-@Parameter({ runtimeName: "DealId", name: [{ code: "en-US", content: "Deal id" }], description: [{ code: "en-US", content: "The HubSpot id of the deal to update." }] })
-@Parameter({ runtimeName: "Properties", name: [{ code: "en-US", content: "Properties" }], description: [{ code: "en-US", content: "Deal properties to set as key/value pairs: internal property name -> value (e.g. dealstage -> closedwon, amount -> 1500)." }] })
+@Parameter({ runtimeName: "accessToken", name: [{ code: "en-US", content: "Access token" }], description: [{ code: "en-US", content: "Private-app access token (Bearer) of the HubSpot account to use." }] })
+@Parameter({ runtimeName: "dealId", name: [{ code: "en-US", content: "Deal id" }], description: [{ code: "en-US", content: "The HubSpot id of the deal to update." }] })
+@Parameter({ runtimeName: "properties", name: [{ code: "en-US", content: "Properties" }], description: [{ code: "en-US", content: "Deal properties to set as key/value pairs: internal property name -> value (e.g. dealstage -> closedwon, amount -> 1500)." }] })
 export class HubSpotUpdateDealFunction {
-    async run(_context: FunctionContext, AccessToken: string, DealId: string, Properties: PropertiesInput): Promise<HubSpotDeal> {
+    async run(_context: FunctionContext, accessToken: string, dealId: string, properties: PropertiesInput): Promise<HubSpotDeal> {
         try {
-            return await updateDeal(DealId, Properties, AccessToken);
+            return await updateDeal(dealId, properties, accessToken);
         } catch (error) {
             handleHubSpotError(error, "ERROR_UPDATING_HUBSPOT_DEAL");
         }

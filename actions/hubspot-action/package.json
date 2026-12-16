@@ -26,5 +26,17 @@
     "typescript": "^5.9.3",
     "vite": "^8.0.3",
     "vitest": "^4.1.10"
+  },
+  "lint": {
+    "ignore": {
+      "CRED-01": {
+        "reason": "The two value builders run locally without credentials. Signature verification uses the app client secret, while CRM calls require an access token.",
+        "targets": [
+          "hubspotCreateAssociationType",
+          "hubspotCreateSearchFilter",
+          "hubspotVerifyWebhookSignature"
+        ]
+      }
+    }
   }
 }

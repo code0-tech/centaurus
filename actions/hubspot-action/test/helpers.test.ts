@@ -21,30 +21,30 @@ describe("properties", () => {
 describe("hubspotCreateSearchFilter", () => {
     const fn = new HubSpotCreateSearchFilterFunction();
 
-    it("builds an EQ filter and normalises the operator", () => {
-        expect(fn.run(undefined, "email", "eq", "ada@example.com")).toEqual({
+    it("builds an EQ filter and normalises the operator", async () => {
+        expect(await fn.run(undefined, "email", "eq", "ada@example.com")).toEqual({
             propertyName: "email",
             operator: "EQ",
             value: "ada@example.com",
         });
     });
 
-    it("rejects unknown operators and IN without values", () => {
-        expect(() => fn.run(undefined, "email", "LIKE", "x")).toThrow();
-        expect(() => fn.run(undefined, "dealstage", "IN")).toThrow();
+    it("rejects unknown operators and IN without values", async () => {
+        await expect(fn.run(undefined, "email", "LIKE", "x")).rejects.toThrow();
+        await expect(fn.run(undefined, "dealstage", "IN")).rejects.toThrow();
     });
 });
 
 describe("hubspotCreateAssociationType", () => {
     const fn = new HubSpotCreateAssociationTypeFunction();
 
-    it("defaults to HUBSPOT_DEFINED", () => {
-        expect(fn.run(undefined, 3)).toEqual({ associationCategory: "HUBSPOT_DEFINED", associationTypeId: 3 });
+    it("defaults to HUBSPOT_DEFINED", async () => {
+        expect(await fn.run(undefined, 3)).toEqual({ associationCategory: "HUBSPOT_DEFINED", associationTypeId: 3 });
     });
 
-    it("rejects invalid categories and ids", () => {
-        expect(() => fn.run(undefined, 3, "SOMETHING")).toThrow();
-        expect(() => fn.run(undefined, 1.5)).toThrow();
+    it("rejects invalid categories and ids", async () => {
+        await expect(fn.run(undefined, 3, "SOMETHING")).rejects.toThrow();
+        await expect(fn.run(undefined, 1.5)).rejects.toThrow();
     });
 });
 

@@ -43,7 +43,7 @@ const action = new Action(
     aquilaUrl,
     "code0-tech",
     "simple:hubspot",
-    "HubSpot CRM integration: react to contact/deal/company/form webhooks and create, update, search, associate, and annotate CRM records via the HubSpot CRM v3 API.",
+    "Create, update, search and link HubSpot CRM records, add notes and react to signed webhooks.",
     [{ code: "en-US", content: "HubSpot" }],
     []
 )
