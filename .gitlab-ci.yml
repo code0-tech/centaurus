@@ -30,6 +30,7 @@ include:
   - stripe-action
   - s3-action
   - smtp-action
+  - google-sheets-action
   - github-action
   - hubspot-action
   - ai-action
