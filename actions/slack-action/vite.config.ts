@@ -13,8 +13,7 @@ export default defineConfig({
                     'typescript',
                     '@code0-tech/hercules',
                     '@slack/web-api',
-                    '@slack/socket-mode',
-                    '@nats-io/transport-node'
+                    '@slack/socket-mode'
                 ].includes(id) || id.startsWith('node:')
         }
     }

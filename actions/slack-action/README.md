@@ -61,11 +61,11 @@ recipient lists before opening a conversation or inviting anyone.
 ## Events
 
 The action uses [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode).
-Each replica opens one WebSocket per app token in its trigger flows. No public
-Request URL is needed. The action acknowledges an event after handing it to the
-matching flows or the relay, without waiting for the flows to finish.
+It opens one WebSocket per app token used by the flows Aquila assigns to it.
+No public Request URL is needed. The action starts the matching flows and
+acknowledges the event without waiting for those flows to finish.
 
-Slack may redeliver an event. Each running replica remembers up to 20,000
+Slack may redeliver an event. The action remembers up to 20,000
 dispatches for ten minutes, keyed by flow and Slack event ID or command trigger ID.
 The cache does not survive a restart. If Aquila disconnects, the action closes its
 sockets and waits for fresh flow definitions. A revoked token stops only that
@@ -182,20 +182,3 @@ Use the [shared Hercules variables](../../README.md) to connect to Aquila.
 `HERCULES_SDK_VERSION` take precedence over the older `AUTH_TOKEN`, `AQUILA_URL`,
 `ACTION_ID` and `VERSION` respectively. Slack credentials belong to individual
 flows (see [Credentials](#credentials)).
-
-| Variable | When to set it |
-|----------|----------------|
-| `SLACK_NATS_URL` | Required on all replicas when scaling out. Leave unset for one replica. |
-
-### Multiple replicas
-
-Point `SLACK_NATS_URL` at the same NATS server on every replica, for example
-`nats://nats:4222`.
-Aquila splits flows by project, while Slack sends each event to just one socket.
-Without the relay, the receiving replica can miss flows owned by other replicas.
-
-Grant the action publish and subscribe permissions on `slack.events.*`. Use a
-dedicated NATS account and a `tls://` URL for remote connections. Each replica
-subscribes only for its own app tokens. The action encrypts events with a key
-derived from the app token and action ID. Core NATS delivers to live subscribers
-only. A disconnected replica cannot replay missed events.

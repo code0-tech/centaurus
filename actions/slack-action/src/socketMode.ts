@@ -3,7 +3,6 @@ import type { ActionFlow } from "@code0-tech/tucana/aquila";
 import { toAllowedValue } from "@code0-tech/tucana/helpers";
 import { SocketModeClient, UnrecoverableSocketModeStartError } from "@slack/socket-mode";
 import { WebAPIPlatformError } from "@slack/web-api";
-import type { SlackRelay, SlackSubscription } from "./relay.js";
 import { fromSlackTs, fromUnixSeconds, normalizeMessageTs, slackLogger } from "./helpers.js";
 import { SlackAppMentionEventPayloadSchema } from "./data_types/slackAppMentionEventPayload.js";
 import { SlackChannelCreatedEventPayloadSchema } from "./data_types/slackChannelCreatedEventPayload.js";
@@ -13,15 +12,12 @@ import { SlackSlashCommandPayloadSchema } from "./data_types/slackSlashCommandPa
 
 export { normalizeMessageTs };
 
-export interface SlackEvent {
+export interface SlackSocketDelivery {
     envelope_id?: string;
     type: string;
     // Slack payloads are open-ended JSON; routeDelivery only reads a few fields.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     body: any;
-}
-
-export interface SlackSocketDelivery extends SlackEvent {
     ack: (response?: Record<string, unknown>) => Promise<void>;
 }
 
@@ -177,19 +173,17 @@ export function matchesFilters(flow: ActionFlow, route: SlackDeliveryRoute): boo
 interface Connection {
     client?: SlackSocketClient;
     retry?: ReturnType<typeof setTimeout>;
-    relay?: SlackSubscription;
 }
 
 const AUTH_ERRORS = new Set<string>([...Object.values(UnrecoverableSocketModeStartError), "token_revoked", "token_expired"]);
 const RETRY_WINDOW_MS = 10 * 60_000;
 const MAX_RECENT_DISPATCHES = 20_000;
 
-/** Owns one Socket Mode client per app token in this replica's current flows. */
+/** Owns one Socket Mode client per app token in the flows assigned by Aquila. */
 export class SlackSocketManager {
     private readonly connections = new Map<string, Connection>();
     private readonly dispatched = new Map<string, number>();
     private started = false;
-    private relay?: SlackRelay;
 
     constructor(
         private readonly action: Action,
@@ -204,10 +198,9 @@ export class SlackSocketManager {
         private readonly reportError: (message: string) => void = (message) => console.error(`Slack Socket Mode: ${message}`)
     ) {}
 
-    start(relay?: SlackRelay): void {
+    start(): void {
         if (this.started) return;
         this.started = true;
-        this.relay = relay;
         this.action.on(CodeZeroEvent.flowUpdated, this.sync);
         this.action.on(CodeZeroEvent.flowDeleted, this.sync);
         this.sync();
@@ -224,7 +217,6 @@ export class SlackSocketManager {
 
     private async close(connection: Connection): Promise<void> {
         clearTimeout(connection.retry);
-        connection.relay?.close();
         await connection.client?.disconnect().catch(() => this.reportError("disconnect failed."));
     }
 
@@ -248,9 +240,6 @@ export class SlackSocketManager {
         for (const token of wanted) {
             if (this.connections.has(token)) continue;
             const connection: Connection = {};
-            connection.relay = this.relay?.(token, (event) => {
-                if (this.connections.get(token) === connection) this.dispatch(token, event);
-            });
             this.connections.set(token, connection);
             this.open(token, connection);
         }
@@ -282,21 +271,15 @@ export class SlackSocketManager {
         }).catch(retry);
     }
 
-    /** Hand off before acknowledging, without waiting for long-running flow results. */
-    async handle(token: string, { ack, type, body, envelope_id }: SlackSocketDelivery): Promise<void> {
-        const relay = this.connections.get(token)?.relay;
-        const event = { type, body, envelope_id };
-        if (relay && routeDelivery(type, body)) {
-            await relay.publish(event);
-        } else {
-            this.dispatch(token, event);
-        }
-        if (ACKNOWLEDGED_TYPES.has(type)) {
-            await ack().catch(() => this.reportError("could not acknowledge a delivery."));
+    /** Dispatch to the assigned flows without waiting for long-running flow results. */
+    async handle(token: string, delivery: SlackSocketDelivery): Promise<void> {
+        this.dispatch(token, delivery);
+        if (ACKNOWLEDGED_TYPES.has(delivery.type)) {
+            await delivery.ack().catch(() => this.reportError("could not acknowledge a delivery."));
         }
     }
 
-    private dispatch(token: string, { type, body, envelope_id }: SlackEvent): void {
+    private dispatch(token: string, { type, body, envelope_id }: SlackSocketDelivery): void {
         const route = routeDelivery(type, body);
         if (!route) return;
 

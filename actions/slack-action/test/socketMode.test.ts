@@ -260,18 +260,19 @@ describe("SlackSocketManager", () => {
         expect(action.fire).toHaveBeenCalledTimes(2);
     });
 
-    it("leaves a delivery unacknowledged when the relay fails", async () => {
-        const action = fakeAction([flow(1, "xapp-one", "SlackMessagePosted")]);
+    it("starts all assigned flows before acknowledging, even when a flow is still running", async () => {
+        const action = fakeAction([flow(1, "xapp-one", "SlackMessagePosted"), flow(2, "xapp-one", "SlackMessagePosted")]);
         const manager = new SlackSocketManager(action, fakeClients().createClient);
-        const close = vi.fn();
-        manager.start(() => ({ publish: async () => { throw new Error("offline"); }, close }));
+        let finish!: () => void;
+        action.fire.mockImplementationOnce(() => new Promise<null>((resolve) => { finish = () => resolve(null); }));
         const delivery = eventsApi({ type: "message", channel: "C1", ts: "1712345678.123456" });
 
-        await expect(manager.handle("xapp-one", delivery)).rejects.toThrow("offline");
-        expect(delivery.ack).not.toHaveBeenCalled();
-        expect(action.fire).not.toHaveBeenCalled();
-        await manager.stop();
-        expect(close).toHaveBeenCalledOnce();
+        await manager.handle("xapp-one", delivery);
+
+        expect(action.fire.mock.calls.map(([id]) => id)).toEqual([1n, 2n]);
+        expect(delivery.ack).toHaveBeenCalledOnce();
+        expect(action.fire.mock.invocationCallOrder[1]).toBeLessThan(delivery.ack.mock.invocationCallOrder[0]);
+        finish();
     });
 
     it.each(["throw", "reject"])("isolates a flow that fails by %s", async (failure) => {

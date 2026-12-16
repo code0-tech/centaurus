@@ -1,6 +1,5 @@
 import "reflect-metadata"
 import { setTimeout as wait } from "node:timers/promises"
-import type { NatsConnection } from "@nats-io/transport-node"
 import { Action, CodeZeroEvent, isExportMode } from "@code0-tech/hercules"
 
 import { SlackAppTokenDataType, SlackBotTokenDataType } from "./data_types/slackTokens.js"
@@ -33,7 +32,6 @@ import { SlackChannelCreated } from "./events/slackChannelCreated.js"
 import { SlackMessagePosted } from "./events/slackMessagePosted.js"
 import { SlackReactionAdded } from "./events/slackReactionAdded.js"
 import { SlackSlashCommand } from "./events/slackSlashCommand.js"
-import { connectRelay, slackRelay } from "./relay.js"
 import { SlackSocketManager } from "./socketMode.js"
 
 const action = new Action(
@@ -83,8 +81,6 @@ action.registerRuntimeEventClass(SlackSlashCommand)
 if (!isExportMode()) {
     const sockets = new SlackSocketManager(action)
     const authToken = process.env.HERCULES_AUTH_TOKEN ?? process.env.AUTH_TOKEN ?? ""
-    const relayUrl = process.env.SLACK_NATS_URL
-    let relay: NatsConnection | undefined
     let stopping = false
 
     // A stream can also emit errors for individual requests. Only reconnect when
@@ -106,41 +102,13 @@ if (!isExportMode()) {
         }
     }
 
-    async function runRelay(url: string) {
-        while (!stopping) {
-            try {
-                relay = await connectRelay(url)
-                if (stopping) return
-                sockets.start(slackRelay(relay, action.identifier))
-                // Permission errors can leave the NATS connection open but unable to deliver.
-                for await (const status of relay.status()) {
-                    if (status.type === "error") {
-                        console.error("Slack relay server rejected a request. Check NATS permissions.")
-                        break
-                    }
-                }
-            } catch {
-                // Connection errors can contain credentials from the server URL.
-                console.error("Slack relay connection failed.")
-            } finally {
-                await sockets.stop()
-                await relay?.close()
-                relay = undefined
-            }
-            if (stopping) return
-            console.log("Slack relay disconnected, reconnecting in 5s.")
-            await wait(5000)
-        }
-    }
-
-    if (relayUrl) void runRelay(relayUrl)
-    else sockets.start()
+    sockets.start()
     void runAquila()
 
     for (const signal of ["SIGTERM", "SIGINT"] as const) {
         process.once(signal, () => {
             stopping = true
-            Promise.all([sockets.stop(), relay?.close()]).finally(() => process.exit(0))
+            sockets.stop().finally(() => process.exit(0))
         })
     }
 }
