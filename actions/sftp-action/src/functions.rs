@@ -13,19 +13,15 @@ use hercules_sdk::{
 use crate::client::SftpConnection;
 use crate::config::SftpConfig;
 
-/// Resolves the configured connection details and opens a session, turning
-/// both the config and connection failures into runtime errors.
-async fn connect(context: &FunctionContext) -> Result<SftpConnection> {
+async fn with_sftp<T>(
+    context: &FunctionContext,
+    operation: impl AsyncFnOnce(&SftpConnection) -> std::result::Result<T, crate::client::Error>,
+) -> Result<T> {
     let config = SftpConfig::from_config(&context.matched_config)
         .map_err(|err| HerculesError::runtime("SFTP_CONFIG_ERROR", err.to_string()))?;
-    SftpConnection::connect(&config)
+    SftpConnection::run(&config, operation)
         .await
         .map_err(|err| HerculesError::runtime(err.code(), err.to_string()))
-}
-
-/// Maps an operation failure to a runtime error with its stable code.
-fn op_error(err: crate::client::Error) -> HerculesError {
-    HerculesError::runtime(err.code(), err.to_string())
 }
 
 #[hercules_sdk::runtime_function(
@@ -33,7 +29,7 @@ fn op_error(err: crate::client::Error) -> HerculesError {
     signature = "(path: TEXT): TEXT",
     name(en_US = "Read File"),
     description(
-        en_US = "Reads a file from the SFTP server and returns its contents as UTF-8 text. Fails if the file does not exist or is not valid UTF-8."
+        en_US = "Reads up to 1020 KiB of UTF-8 text from the SFTP server. Larger files and invalid UTF-8 return an error."
     ),
     display_message(en_US = "Reads the file ${path} from the SFTP server"),
     alias(en_US = "sftp;file;read;download;get;fetch"),
@@ -56,11 +52,7 @@ impl RuntimeFunctionHandler for ReadFile {
         let path: String = args.get("path")?;
         log::info!("reading {path:?}");
 
-        let bytes = connect(context)
-            .await?
-            .read(&path)
-            .await
-            .map_err(op_error)?;
+        let bytes = with_sftp(context, async |sftp| sftp.read(&path).await).await?;
         let text = String::from_utf8(bytes).map_err(|_| {
             HerculesError::runtime(
                 "SFTP_NOT_UTF8",
@@ -106,11 +98,10 @@ impl RuntimeFunctionHandler for WriteFile {
         let content: String = args.get("content")?;
         log::info!("writing {} byte(s) to {path:?}", content.len());
 
-        connect(context)
-            .await?
-            .write(&path, content.as_bytes())
-            .await
-            .map_err(op_error)?;
+        with_sftp(context, async |sftp| {
+            sftp.write(&path, content.as_bytes()).await
+        })
+        .await?;
 
         Ok(PlainValue::Null.into())
     }
@@ -144,11 +135,7 @@ impl RuntimeFunctionHandler for DeleteFile {
         let path: String = args.get("path")?;
         log::info!("deleting {path:?}");
 
-        connect(context)
-            .await?
-            .remove(&path)
-            .await
-            .map_err(op_error)?;
+        with_sftp(context, async |sftp| sftp.remove(&path).await).await?;
 
         Ok(PlainValue::Null.into())
     }
@@ -159,7 +146,7 @@ impl RuntimeFunctionHandler for DeleteFile {
     signature = "(path: TEXT): ARRAY<SFTP_ENTRY>",
     name(en_US = "List Directory"),
     description(
-        en_US = "Lists the entries of a directory on the SFTP server. The `.` and `..` entries are omitted."
+        en_US = "Lists all entries except `.` and `..`. Returns an error if the listing exceeds the response size limit."
     ),
     display_message(en_US = "Lists the directory ${path} on the SFTP server"),
     alias(en_US = "sftp;directory;list;ls;dir;files"),
@@ -183,11 +170,7 @@ impl RuntimeFunctionHandler for ListDirectory {
         let path: String = args.get("path")?;
         log::info!("listing {path:?}");
 
-        let entries = connect(context)
-            .await?
-            .list(&path)
-            .await
-            .map_err(op_error)?;
+        let entries = with_sftp(context, async |sftp| sftp.list(&path).await).await?;
 
         Ok(serde_json::to_value(entries)?.into())
     }

@@ -4,6 +4,7 @@ mod data_types;
 mod functions;
 
 use hercules_sdk::{Action, ConfigurationDefinition, HerculesEvent, ScalingOption, Translation};
+use std::time::Duration;
 use tokio_stream::StreamExt;
 
 fn env(key: &str, default: &str) -> String {
@@ -36,6 +37,14 @@ fn build_action() -> Action {
             .description([Translation::new(
                 "en-US",
                 "Hostname or IP address of the SFTP server.",
+            )]),
+    )
+    .configuration(
+        ConfigurationDefinition::new(config::HOST_FINGERPRINT, "string")
+            .name([Translation::new("en-US", "SSH host key fingerprint")])
+            .description([Translation::new(
+                "en-US",
+                "Trusted SHA256 fingerprint of the server host key, supplied by the server administrator.",
             )]),
     )
     .configuration(
@@ -82,30 +91,28 @@ async fn main() -> hercules_sdk::Result<()> {
         return Ok(());
     }
 
-    let action = build_action();
-    let mut events = action.subscribe();
-
     let aquila_url = env("HERCULES_AQUILA_URL", "127.0.0.1:8081");
-    log::info!("connecting to Aquila at {aquila_url}");
+    let token = env("HERCULES_AUTH_TOKEN", "value");
+    loop {
+        log::info!("connecting to Aquila at {aquila_url}");
+        if let Err(error) = serve_once(build_action(), &token).await {
+            log::error!("Aquila connection failed: {error}");
+        }
+        log::warn!("Aquila disconnected, retrying in 2 seconds");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
 
-    // Held for the lifetime of the process (hence the leading underscore):
-    // the SDK dispatches incoming function executions in the background off
-    // this connection, so dropping it would stop serving `sftp::*` calls.
-    let _connected = action
-        .connect(env("HERCULES_AUTH_TOKEN", "value"), None)
-        .await
-        .unwrap_or_else(|err| panic!("failed to connect to Aquila: {err}"));
+async fn serve_once(action: Action, token: &str) -> hercules_sdk::Result<()> {
+    let mut events = action.subscribe();
+    // The SDK dispatch task owns the connection. Keeping another handle here
+    // would keep its event sender alive even after a clean stream EOF.
+    drop(action.connect(token, None).await?);
 
     while let Some(event) = events.next().await {
         match event {
             HerculesEvent::Connected => log::info!("connected to Aquila"),
-            HerculesEvent::Error(error) => panic!("Aquila stream error: {error}"),
-            HerculesEvent::FlowUpserted(flow) => {
-                log::info!("flow {} was created/updated", flow.flow_id);
-            }
-            HerculesEvent::FlowDeleted(flow_id) => {
-                log::info!("flow {flow_id} was deleted");
-            }
+            HerculesEvent::Error(error) => log::error!("Aquila event error: {error}"),
             _ => {}
         }
     }

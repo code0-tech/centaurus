@@ -1,104 +1,98 @@
-//! Connection details for the remote SFTP server.
-//!
-//! Credentials live in the project-level configuration (declared in
-//! [`crate::build_action`]) rather than as per-call function parameters, so a
-//! flow author never has to thread host/username/password through every
-//! `sftp::*` call and secrets stay out of the flow definition. Each function
-//! reads them back off the [`FunctionContext::matched_config`] it's handed at
-//! execution time via [`SftpConfig::from_config`].
+//! Project credentials and the trusted identity of the SFTP server.
 
 use hercules_sdk::ProjectConfiguration;
+use russh::keys::ssh_key::Fingerprint;
+use std::num::NonZeroU16;
 
-/// Configuration identifiers, declared once in [`crate::build_action`] and
-/// read back here. Kept in one place so the two sides can't drift.
 pub const HOST: &str = "SFTP_HOST";
 pub const PORT: &str = "SFTP_PORT";
 pub const USERNAME: &str = "SFTP_USERNAME";
 pub const PASSWORD: &str = "SFTP_PASSWORD";
-
-/// The default SSH/SFTP port, used when `SFTP_PORT` is left empty.
+pub const HOST_FINGERPRINT: &str = "SFTP_HOST_FINGERPRINT";
 pub const DEFAULT_PORT: u16 = 22;
 
-/// Resolved connection details for a single SFTP server.
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SftpConfig {
     pub host: String,
     pub port: u16,
     pub username: String,
     pub password: String,
+    pub host_fingerprint: Fingerprint,
 }
 
 impl SftpConfig {
-    /// Reads and validates the connection details out of a project's
-    /// configuration.
-    ///
-    /// `SFTP_HOST` and `SFTP_USERNAME` are required and must be non-empty;
-    /// `SFTP_PORT` defaults to [`DEFAULT_PORT`] when absent or empty and must
-    /// otherwise parse as a `u16`; `SFTP_PASSWORD` defaults to empty (some
-    /// servers accept an empty password, and publickey auth isn't wired up
-    /// yet — see [`crate::client`]).
     pub fn from_config(config: &ProjectConfiguration) -> Result<Self, ConfigError> {
         let host = required(config, HOST)?;
         let username = required(config, USERNAME)?;
-        let password = string(config, PASSWORD).unwrap_or_default();
-
-        let port = match string(config, PORT) {
+        // Spaces are significant in passwords, including an all-space password.
+        let password = optional(config, PASSWORD)?.unwrap_or_default();
+        let port = match optional(config, PORT)?.map(str::trim) {
+            None | Some("") => DEFAULT_PORT,
             Some(raw) => raw
-                .parse()
-                .map_err(|_| ConfigError::InvalidPort(raw.clone()))?,
-            None => DEFAULT_PORT,
+                .parse::<NonZeroU16>()
+                .map_err(|_| ConfigError::InvalidPort)?
+                .get(),
         };
+        let host_fingerprint = required(config, HOST_FINGERPRINT)?
+            .parse::<Fingerprint>()
+            .ok()
+            .filter(|fp| fp.sha256().is_some())
+            .ok_or(ConfigError::InvalidFingerprint)?;
 
         Ok(Self {
-            host,
+            host: host.to_owned(),
             port,
-            username,
-            password,
+            username: username.to_owned(),
+            password: password.to_owned(),
+            host_fingerprint,
         })
     }
 }
 
-/// A configuration value that's missing, the wrong type, or otherwise unusable.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ConfigError {
     Missing(&'static str),
-    InvalidPort(String),
+    NotText(&'static str),
+    InvalidPort,
+    InvalidFingerprint,
 }
 
 impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ConfigError::Missing(key) => {
-                write!(
-                    f,
-                    "required configuration value {key:?} is missing or empty"
-                )
+            Self::Missing(key) => {
+                write!(f, "required configuration value {key} is missing or empty")
             }
-            ConfigError::InvalidPort(value) => {
-                write!(
-                    f,
-                    "configuration value {PORT:?} is not a valid port: {value:?}"
-                )
-            }
+            Self::NotText(key) => write!(f, "{key} must be text"),
+            Self::InvalidPort => write!(f, "{PORT} must be between 1 and 65535"),
+            Self::InvalidFingerprint => write!(
+                f,
+                "{HOST_FINGERPRINT} must be an OpenSSH SHA256 fingerprint"
+            ),
         }
     }
 }
 
 impl std::error::Error for ConfigError {}
 
-/// A non-empty string value for `key`, or `None` if it's absent, null, not a
-/// string, or empty.
-fn string(config: &ProjectConfiguration, key: &str) -> Option<String> {
+fn optional<'a>(
+    config: &'a ProjectConfiguration,
+    key: &'static str,
+) -> Result<Option<&'a str>, ConfigError> {
     config
         .get(key)
-        .and_then(|value| value.as_str())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
+        .filter(|value| !value.is_null())
+        .map(|value| value.as_str().ok_or(ConfigError::NotText(key)))
+        .transpose()
 }
 
-fn required(config: &ProjectConfiguration, key: &'static str) -> Result<String, ConfigError> {
-    string(config, key).ok_or(ConfigError::Missing(key))
+fn required<'a>(
+    config: &'a ProjectConfiguration,
+    key: &'static str,
+) -> Result<&'a str, ConfigError> {
+    optional(config, key)?
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or(ConfigError::Missing(key))
 }
 
 #[cfg(test)]
@@ -106,99 +100,108 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn config(pairs: &[(&str, serde_json::Value)]) -> ProjectConfiguration {
+    const PIN: &str = "SHA256:Nh0Me49Zh9fDw/VYUfq43IJmI1T+XrjiYONPND8GzaM";
+
+    fn project() -> ProjectConfiguration {
         ProjectConfiguration {
             project_id: 1,
-            config_values: pairs
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.clone()))
-                .collect(),
+            config_values: [
+                (HOST.to_owned(), json!(" sftp.example.com ")),
+                (USERNAME.to_owned(), json!("alice")),
+                (HOST_FINGERPRINT.to_owned(), json!(PIN)),
+            ]
+            .into(),
         }
     }
 
     #[test]
-    fn reads_all_fields_and_parses_port() {
-        let cfg = SftpConfig::from_config(&config(&[
-            (HOST, json!("sftp.example.com")),
-            (PORT, json!("2222")),
-            (USERNAME, json!("alice")),
-            (PASSWORD, json!("hunter2")),
-        ]))
-        .unwrap();
-
-        assert_eq!(
-            cfg,
-            SftpConfig {
-                host: "sftp.example.com".to_string(),
-                port: 2222,
-                username: "alice".to_string(),
-                password: "hunter2".to_string(),
-            }
-        );
+    fn resolves_required_fields_and_defaults() {
+        let config = SftpConfig::from_config(&project()).unwrap();
+        assert_eq!(config.host, "sftp.example.com");
+        assert_eq!(config.username, "alice");
+        assert_eq!(config.host_fingerprint.to_string(), PIN);
+        assert_eq!(config.port, DEFAULT_PORT);
+        assert_eq!(config.password, "");
     }
 
     #[test]
-    fn port_defaults_to_22_when_absent_or_empty() {
-        let absent = SftpConfig::from_config(&config(&[
-            (HOST, json!("h")),
-            (USERNAME, json!("u")),
-            (PASSWORD, json!("p")),
-        ]))
-        .unwrap();
-        assert_eq!(absent.port, DEFAULT_PORT);
-
-        let empty = SftpConfig::from_config(&config(&[
-            (HOST, json!("h")),
-            (PORT, json!("   ")),
-            (USERNAME, json!("u")),
-            (PASSWORD, json!("p")),
-        ]))
-        .unwrap();
-        assert_eq!(empty.port, DEFAULT_PORT);
+    fn preserves_every_password_byte() {
+        for password in ["  test secret  ", "   ", "\tpass\n", ""] {
+            let mut config = project();
+            config
+                .config_values
+                .insert(PASSWORD.into(), json!(password));
+            assert_eq!(SftpConfig::from_config(&config).unwrap().password, password);
+        }
     }
 
     #[test]
-    fn password_is_optional() {
-        let cfg = SftpConfig::from_config(&config(&[(HOST, json!("h")), (USERNAME, json!("u"))]))
-            .unwrap();
-        assert_eq!(cfg.password, "");
+    fn host_username_and_pin_are_required() {
+        for key in [HOST, USERNAME, HOST_FINGERPRINT] {
+            let mut config = project();
+            config.config_values.remove(key);
+            assert_eq!(
+                SftpConfig::from_config(&config).err(),
+                Some(ConfigError::Missing(key))
+            );
+            config.config_values.insert(key.into(), json!("  "));
+            assert_eq!(
+                SftpConfig::from_config(&config).err(),
+                Some(ConfigError::Missing(key))
+            );
+        }
     }
 
     #[test]
-    fn host_and_username_are_required() {
-        assert_eq!(
-            SftpConfig::from_config(&config(&[(USERNAME, json!("u"))])),
-            Err(ConfigError::Missing(HOST))
-        );
-        assert_eq!(
-            SftpConfig::from_config(&config(&[(HOST, json!("h"))])),
-            Err(ConfigError::Missing(USERNAME))
-        );
-        // An all-whitespace value is treated as empty, i.e. missing.
-        assert_eq!(
-            SftpConfig::from_config(&config(&[(HOST, json!("  ")), (USERNAME, json!("u"))])),
-            Err(ConfigError::Missing(HOST))
-        );
+    fn rejects_invalid_host_fingerprints() {
+        for pin in [
+            "SHA256:short",
+            "not-a-fingerprint",
+            &Fingerprint::Sha512([0; 64]).to_string(),
+        ] {
+            let mut config = project();
+            config
+                .config_values
+                .insert(HOST_FINGERPRINT.into(), json!(pin));
+            assert_eq!(
+                SftpConfig::from_config(&config).err(),
+                Some(ConfigError::InvalidFingerprint)
+            );
+        }
     }
 
     #[test]
-    fn invalid_port_is_rejected() {
-        assert_eq!(
-            SftpConfig::from_config(&config(&[
-                (HOST, json!("h")),
-                (PORT, json!("not-a-port")),
-                (USERNAME, json!("u")),
-            ])),
-            Err(ConfigError::InvalidPort("not-a-port".to_string()))
-        );
-        // Out of u16 range.
-        assert_eq!(
-            SftpConfig::from_config(&config(&[
-                (HOST, json!("h")),
-                (PORT, json!("70000")),
-                (USERNAME, json!("u")),
-            ])),
-            Err(ConfigError::InvalidPort("70000".to_string()))
-        );
+    fn port_defaults_only_for_missing_or_blank_values() {
+        for (port, expected) in [
+            (json!(null), 22),
+            (json!("   "), 22),
+            (json!("1"), 1),
+            (json!(" 2222 "), 2222),
+            (json!("65535"), 65535),
+        ] {
+            let mut config = project();
+            config.config_values.insert(PORT.into(), port);
+            assert_eq!(SftpConfig::from_config(&config).unwrap().port, expected);
+        }
+        for port in ["0", "65536", "not-a-port"] {
+            let mut config = project();
+            config.config_values.insert(PORT.into(), json!(port));
+            assert_eq!(
+                SftpConfig::from_config(&config).err(),
+                Some(ConfigError::InvalidPort)
+            );
+        }
+    }
+
+    #[test]
+    fn wrong_types_do_not_silently_select_defaults() {
+        for key in [PORT, PASSWORD] {
+            let mut config = project();
+            config.config_values.insert(key.into(), json!(123));
+            assert_eq!(
+                SftpConfig::from_config(&config).err(),
+                Some(ConfigError::NotText(key))
+            );
+        }
     }
 }
