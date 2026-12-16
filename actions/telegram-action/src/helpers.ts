@@ -85,9 +85,9 @@ export function mapTelegramChat(chat: ApiChat): TelegramChatDataType {
 
 export function mapTelegramMessage(message: ApiMessage): TelegramMessageType {
     // Telegram lists a photo in every size it has, smallest first.
-    const largestPhoto = message.photo?.reduce((largest, size) =>
-        size.width * size.height > largest.width * largest.height ? size : largest
-    );
+    const largestPhoto = message.photo?.length
+        ? message.photo.reduce((largest, size) => size.width * size.height > largest.width * largest.height ? size : largest)
+        : undefined;
 
     return {
         messageId: message.message_id,

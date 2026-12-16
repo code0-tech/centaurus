@@ -181,7 +181,7 @@ describe("Bot API calls", () => {
 
     it("maps a rejected token and never leaks it", async () => {
         fetchMock.mockResolvedValueOnce(
-            new Response(JSON.stringify({ ok: false, error_code: 401, description: "Unauthorized" }), { status: 401 })
+            new Response(JSON.stringify({ ok: false, error_code: 401, description: `Unauthorized ${TOKEN}` }), { status: 401 })
         );
         const unauthorized = await rejection(callTelegram(TOKEN, "getMe"));
         expect(unauthorized.code).toEqual("TELEGRAM_UNAUTHORIZED");

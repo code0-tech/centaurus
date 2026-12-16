@@ -123,8 +123,13 @@ export type WebhookResult =
 export function resolveWebhookRequest(request: WebhookRequest, webhooks: Map<string, BotWebhook>): WebhookResult {
     if (request.method !== "POST") return { status: 405, message: "Method not allowed" };
 
-    const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-    const match = PATH_PATTERN.exec(pathname);
+    let path: string;
+    try {
+        path = new URL(request.url ?? "/", "http://localhost").pathname;
+    } catch {
+        return { status: 400, message: "Invalid request URL" };
+    }
+    const match = PATH_PATTERN.exec(path);
     const webhook = match ? webhooks.get(`/telegram/${match[1]}`) : undefined;
     if (!webhook) return { status: 404, message: "Not found" };
 
@@ -137,7 +142,9 @@ export function resolveWebhookRequest(request: WebhookRequest, webhooks: Map<str
     } catch {
         return { status: 400, message: "Invalid JSON" };
     }
-    if (!update || typeof update.update_id !== "number") return { status: 400, message: "Not a Telegram update" };
+    if (!update || !Number.isSafeInteger(update.update_id) || update.update_id < 0) {
+        return { status: 400, message: "Not a Telegram update" };
+    }
 
     return { status: 200, webhook, update };
 }
@@ -187,6 +194,8 @@ export function readSetting(flow: ActionFlow, identifier: string): string | unde
     const setting = flow.settings.find((candidate) => candidate.flowSettingId === identifier);
     if (setting?.value?.kind.oneofKind !== "stringValue") return undefined;
 
-    const value = setting.value.kind.stringValue.trim();
+    const raw = setting.value.kind.stringValue;
+    // Callback data is an opaque string. A single space is a valid button value.
+    const value = identifier === "data" ? raw : raw.trim();
     return value.length > 0 ? value : undefined;
 }

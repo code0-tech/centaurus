@@ -4,6 +4,7 @@ import { Action } from "@code0-tech/hercules";
 
 import { ApiUpdate } from "../src/helpers.js";
 import { EventBridge, webhookConfigFromEnv } from "../src/eventBridge.js";
+import { Registrations } from "../src/registrations.js";
 import {
     ActionFlow,
     deriveSecret,
@@ -112,14 +113,29 @@ describe("webhook requests", () => {
     });
 
     it("rejects unknown bots, other methods and bodies that are no update", () => {
+        expect(resolveWebhookRequest({ method: "POST", url: "//", body }, webhooks).status).toBe(400);
         expect(resolveWebhookRequest({ method: "POST", url: webhookPath(OTHER_TOKEN), secret: "s3cret", body }, webhooks).status).toBe(404);
         expect(resolveWebhookRequest({ method: "GET", url, secret: "s3cret", body: "" }, webhooks).status).toBe(405);
         expect(resolveWebhookRequest({ method: "POST", url, secret: "s3cret", body: "{" }, webhooks).status).toBe(400);
         expect(resolveWebhookRequest({ method: "POST", url, secret: "s3cret", body: "{}" }, webhooks).status).toBe(400);
+        for (const id of [-1, 0.5, 1e20]) {
+            const invalid = JSON.stringify({ update_id: id });
+            expect(resolveWebhookRequest({ method: "POST", url, secret: "s3cret", body: invalid }, webhooks).status).toBe(400);
+        }
     });
 });
 
 describe("matching flows", () => {
+    it("matches callback data byte for byte, including a space-only button", () => {
+        const padded = flow("TelegramCallbackQuery", { botToken: TOKEN, data: " yes " });
+        const space = flow("TelegramCallbackQuery", { botToken: TOKEN, data: " " });
+        const any = flow("TelegramCallbackQuery", { botToken: TOKEN, data: "" });
+        const webhook = planWebhooks([padded, space, any]).get(webhookPath(TOKEN))!;
+        expect(matchingFlows(webhook, callbackUpdate(" yes "))?.flows).toEqual([padded, any]);
+        expect(matchingFlows(webhook, callbackUpdate("yes"))?.flows).toEqual([any]);
+        expect(matchingFlows(webhook, callbackUpdate(" "))?.flows).toEqual([space, any]);
+    });
+
     it("filters messages by chat and callback queries by chat and data", () => {
         const anyChat = flow("TelegramMessageReceived", { botToken: TOKEN });
         const chat7 = flow("TelegramMessageReceived", { botToken: TOKEN, chatId: "7" });
@@ -145,6 +161,8 @@ describe("event bridge", () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        vi.useRealTimers();
     });
 
     function fakeAction(flows: ActionFlow[]) {
@@ -195,6 +213,67 @@ describe("event bridge", () => {
         expect(fetchMock).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalledOnce();
         warn.mockRestore();
+    });
+
+    it("retains the last confirmed webhook when rotating its secret fails", async () => {
+        const flows = [flow("TelegramMessageReceived", { botToken: TOKEN })];
+        const registrations = new Registrations("https://bots.example.com", () => planWebhooks(flows));
+        vi.spyOn(console, "error").mockImplementation(silent);
+        await registrations.sync();
+        flows[0] = flow("TelegramMessageReceived", { botToken: TOKEN, webhookSecret: "next" });
+        fetchMock.mockResolvedValueOnce(Response.json({ ok: false, error_code: 429 }));
+        await registrations.sync();
+        flows.length = 0;
+        await registrations.sync();
+        expect(calls().map(({ method }) => method)).toEqual(["setWebhook", "setWebhook", "deleteWebhook"]);
+    });
+
+    it("does not leak malformed tokens in registration errors or retries", async () => {
+        vi.useFakeTimers();
+        const malformed = "only-the-secret";
+        const routes = planWebhooks([flow("TelegramMessageReceived", { botToken: malformed })]);
+        const registrations = new Registrations("https://bots.example.com", () => routes);
+        const error = vi.spyOn(console, "error").mockImplementation(silent);
+        const log = vi.spyOn(console, "log").mockImplementation(silent);
+        fetchMock.mockResolvedValueOnce(Response.json({ ok: false, error_code: 401, description: malformed }));
+        await registrations.sync();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(error).toHaveBeenCalledOnce();
+        expect(log).toHaveBeenCalledOnce();
+        expect(JSON.stringify([...error.mock.calls, ...log.mock.calls])).not.toContain(malformed);
+    });
+
+    it("registers another bot while the first one stalls, then removes the first in order", async () => {
+        const flows = [flow("TelegramMessageReceived", { botToken: TOKEN })];
+        const registrations = new Registrations("https://bots.example.com", () => planWebhooks(flows));
+        let release!: (value: Response) => void;
+        fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { release = resolve; }));
+        const slow = registrations.sync();
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+        flows[0] = flow("TelegramMessageReceived", { botToken: OTHER_TOKEN });
+        const changed = registrations.sync();
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+        expect(fetchMock.mock.calls[1][0]).toContain(OTHER_TOKEN + "/setWebhook");
+        release(Response.json({ ok: true, result: true }));
+        await Promise.all([slow, changed]);
+        expect(fetchMock.mock.calls[2][0]).toContain(TOKEN + "/deleteWebhook");
+    });
+
+    it("keeps a failed bot on its own retry clock when a healthy bot is added", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, "error").mockImplementation(silent);
+        const flows = [flow("TelegramMessageReceived", { botToken: TOKEN })];
+        const registrations = new Registrations("https://bots.example.com", () => planWebhooks(flows));
+        fetchMock.mockResolvedValueOnce(Response.json({ ok: false, error_code: 429 }));
+        await registrations.sync();
+        flows.push(flow("TelegramMessageReceived", { botToken: OTHER_TOKEN }));
+        await registrations.sync();
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls[1][0]).toContain(OTHER_TOKEN + "/setWebhook");
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(fetchMock.mock.calls[2][0]).toContain(TOKEN + "/setWebhook");
     });
 
     it("fires the matching flows with the mapped payload", async () => {

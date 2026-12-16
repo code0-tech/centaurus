@@ -34,6 +34,8 @@ export async function callTelegram<T>(
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(withoutEmpty(params)),
+            redirect: "error",
+            signal: AbortSignal.timeout(30_000),
         });
     } catch {
         throw new RuntimeError("TELEGRAM_REQUEST_FAILED", `Could not reach the Telegram Bot API for ${method}.`);
@@ -49,7 +51,10 @@ export async function callTelegram<T>(
         );
     }
 
-    if (!body.ok) throw telegramError(method, body, response.status);
+    if (!body.ok) {
+        body.description = body.description?.split(token).join("[redacted]");
+        throw telegramError(method, body, response.status);
+    }
     return body.result as T;
 }
 

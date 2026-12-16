@@ -51,6 +51,7 @@ method needs, for example `telegramSendMessage(botToken, chatId, text, parseMode
 | `TelegramCallbackQuery` | A user presses an inline keyboard button with callback data. | `botToken`, `webhookSecret?`, `chatId?`, `data?` |
 
 An optional filter setting that is left empty is a wildcard.
+The `data` filter matches the entire callback string, including spaces.
 `TelegramMessageReceived` without a chat id reacts to messages in every chat of
 the bot.
 
@@ -59,6 +60,15 @@ A flow started by `TelegramCallbackQuery` should call
 loading indicator on the button.
 
 ### Webhook
+
+Run **one Telegram action per Aquila deployment**. Telegram sends each bot's
+updates to a single URL. The action requests all projects' flows from Aquila,
+even when Aquila has multiple shards configured. Separate instances with
+independent volumes would run the same Telegram functions twice.
+
+Mount a persistent volume at `/app/data` when running the Docker image.
+Only one process can open the same receipts database at a time. Stop the
+old container before starting its replacement and reuse that volume.
 
 Telegram pushes updates to a webhook. The action runs the webhook server itself
 and manages the webhooks:
@@ -72,6 +82,19 @@ and manages the webhooks:
 - Every update has to carry the bot's secret in the
   `X-Telegram-Bot-Api-Secret-Token` header. Updates without it are answered
   with `401` and start no flow.
+
+The listener returns `503` while disconnected or when Aquila rejects a
+dispatch. If a flow takes longer than eight seconds, Telegram can retry
+while the original execution continues. Concurrent retries share the same
+execution. The action records completed flows in SQLite for 24 hours so a
+retry skips those flows even after a restart. Receipts contain a hashed bot
+reference, update and flow IDs, and a timestamp. They contain no bot tokens
+or message contents.
+
+A flow that ran and returned a runtime error counts as delivered. Retrying
+it could repeat side effects. If the connection drops after a side effect
+but before Aquila reports the result, the action cannot tell whether the
+flow ran. Make non-repeatable operations idempotent.
 
 The secret is the flow's `webhookSecret` setting: 1-256 characters of `A-Z`,
 `a-z`, `0-9`, `_` and `-`. If it is left empty, the action derives a secret
@@ -94,6 +117,9 @@ webhook server behind a reverse proxy that terminates TLS. A path prefix in
 
 | Variable | Description | Default |
 |----------|-------------|---------|
+| `AQUILA_URL` | Aquila gRPC address. Also accepts `HERCULES_AQUILA_URL`. | `127.0.0.1:8081` |
+| `AUTH_TOKEN` | Aquila service token for the action. Also accepts `HERCULES_AUTH_TOKEN`. | required |
+| `TELEGRAM_STATE_DIR` | Writable directory for the delivery receipts. | `./data` |
 | `TELEGRAM_WEBHOOK_URL` | Public base URL Telegram reaches the webhook server under, e.g. `https://bots.example.com`. Without it, no webhook is registered and events do not fire. | unset |
 | `TELEGRAM_WEBHOOK_HOST` | Address the webhook server binds to. | `0.0.0.0` |
 | `TELEGRAM_WEBHOOK_PORT` | Port the webhook server listens on. | `8080` |

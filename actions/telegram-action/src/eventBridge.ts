@@ -1,27 +1,10 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
-import { Action, CodeZeroEvent, PlainValue } from "@code0-tech/hercules";
-import { callTelegram } from "./api.js";
-import { mapTelegramCallbackQuery, mapTelegramMessage, toEventPayload } from "./helpers.js";
-import {
-    ActionFlow,
-    ALLOWED_UPDATES,
-    BotWebhook,
-    matchingFlows,
-    planWebhooks,
-    resolveWebhookRequest,
-    SECRET_HEADER,
-} from "./webhook.js";
+import { Action, CodeZeroEvent } from "@code0-tech/hercules";
+import { Deliveries } from "./delivery.js";
+import { ApiUpdate, mapTelegramCallbackQuery, mapTelegramMessage, toEventPayload } from "./helpers.js";
+import { Registrations } from "./registrations.js";
+import { ActionFlow, BotWebhook, matchingFlows, planWebhooks, resolveWebhookRequest, SECRET_HEADER } from "./webhook.js";
 
-/**
- * Bridges Telegram updates to the flows that listen for them.
- *
- * Every event flow names its bot token (and optionally a webhook secret) in its
- * settings. Whenever the flows change, the bridge registers a webhook with
- * Telegram for each bot in use - pointing at this action's HTTP server - and
- * removes the webhooks of bots no flow uses anymore. An incoming update is
- * checked against the bot's secret and then fires the bot's flows whose
- * filters match.
- */
 export interface WebhookConfig {
     /** The public base URL Telegram reaches the webhook server under, e.g. https://bots.example.com. */
     publicUrl?: string;
@@ -42,120 +25,78 @@ export function webhookConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Webh
     };
 }
 
-/** Aquila reports flows one message at a time, so a burst is coalesced. */
+// Aquila sends the snapshot one flow at a time.
 const SYNC_DEBOUNCE_MS = 250;
-/** A webhook Telegram refused is tried again after this long. */
-const RETRY_MS = 60 * 1000;
-/** Updates are small; anything bigger is not from Telegram. */
 const MAX_BODY_BYTES = 1024 * 1024;
 
 export class EventBridge {
     private webhooks = new Map<string, BotWebhook>();
-    /** What was registered with Telegram per bot token: the webhook URL and secret. */
-    private registered = new Map<string, string>();
-    private syncTimer: NodeJS.Timeout | undefined;
-    private syncing: Promise<void> = Promise.resolve();
+    private readonly registrations?: Registrations;
+    private syncTimer?: NodeJS.Timeout;
+    private ready = false;
     private warnedNoUrl = false;
 
     constructor(
         private readonly action: Action,
-        private readonly config: WebhookConfig
-    ) {}
+        private readonly config: WebhookConfig,
+        private readonly deliveries = new Deliveries()
+    ) {
+        if (config.publicUrl) {
+            this.registrations = new Registrations(config.publicUrl, () => this.ready ? this.webhooks : undefined);
+        }
+    }
 
     start(): Server {
-        this.action.on(CodeZeroEvent.connected, () => this.scheduleSync());
+        this.action.on(CodeZeroEvent.connected, () => this.changed());
         this.action.on(CodeZeroEvent.flowUpdated, (flow: ActionFlow) => {
             console.log(`Flow ${flow.flowId} (${flow.type}) was updated.`);
-            this.scheduleSync();
+            this.changed();
         });
-        this.action.on(CodeZeroEvent.flowDeleted, (flowId: bigint) => {
-            console.log(`Flow ${flowId} was deleted.`);
-            this.scheduleSync();
-        });
+        this.action.on(CodeZeroEvent.flowDeleted, () => this.changed());
 
-        const server = createServer((request, response) => void this.handle(request, response));
+        const server = createServer((request, response) => {
+            void this.handle(request, response).catch(() => respond(response, 503, "Delivery unavailable"));
+        });
+        server.once("close", () => {
+            this.offline();
+            this.deliveries.close();
+        });
         server.listen(this.config.port, this.config.host, () => {
             console.log(`Listening for Telegram updates on ${this.config.host}:${this.config.port}`);
         });
         return server;
     }
 
-    scheduleSync(delay = SYNC_DEBOUNCE_MS): void {
-        if (this.syncTimer) clearTimeout(this.syncTimer);
-        this.syncTimer = setTimeout(() => {
-            this.syncTimer = undefined;
-            // Syncs run one after another, so two never race on setWebhook.
-            this.syncing = this.syncing.then(() => this.sync());
-        }, delay);
-        this.syncTimer.unref?.();
+    offline(): void {
+        this.ready = false;
+        clearTimeout(this.syncTimer);
+        this.webhooks.clear();
+        // Keep confirmed remote registrations until Aquila replays the snapshot.
+        this.registrations?.stop();
+    }
+
+    private changed(): void {
+        // Only registration is debounced. A revoked chat must stop matching immediately.
+        if (this.ready) this.webhooks = planWebhooks(this.action.flows.values());
+        clearTimeout(this.syncTimer);
+        this.syncTimer = setTimeout(() => void this.sync(), SYNC_DEBOUNCE_MS).unref();
     }
 
     async sync(): Promise<void> {
         this.webhooks = planWebhooks(this.action.flows.values());
-
-        if (!this.config.publicUrl) {
-            if (this.webhooks.size > 0 && !this.warnedNoUrl) {
-                this.warnedNoUrl = true;
-                console.warn(
-                    "Telegram event flows exist, but TELEGRAM_WEBHOOK_URL is not set - Telegram cannot deliver updates to this action."
-                );
-            }
-            return;
+        this.ready = true;
+        if (this.registrations) {
+            await this.registrations.sync();
+        } else if (this.webhooks.size && !this.warnedNoUrl) {
+            this.warnedNoUrl = true;
+            console.warn("TELEGRAM_WEBHOOK_URL is not set. Telegram webhooks will not be registered.");
         }
-
-        let failed = false;
-        const inUse = new Set<string>();
-
-        for (const webhook of this.webhooks.values()) {
-            inUse.add(webhook.token);
-
-            const url = `${this.config.publicUrl}${webhook.path}`;
-            const fingerprint = `${url}\n${webhook.secret}`;
-            if (this.registered.get(webhook.token) === fingerprint) continue;
-
-            try {
-                await callTelegram(webhook.token, "setWebhook", {
-                    url,
-                    secret_token: webhook.secret,
-                    allowed_updates: ALLOWED_UPDATES,
-                });
-                this.registered.set(webhook.token, fingerprint);
-                console.log(
-                    `Registered the Telegram webhook of bot ${botId(webhook.token)} for ${webhook.flows.length} flow(s).`
-                );
-            } catch (error: any) {
-                failed = true;
-                this.registered.delete(webhook.token);
-                console.error(
-                    `Could not register the Telegram webhook of bot ${botId(webhook.token)}: ${errorText(error)}`
-                );
-            }
-        }
-
-        // Only webhooks this process registered are removed - a bot whose
-        // webhook was set up elsewhere is never touched.
-        for (const token of [...this.registered.keys()]) {
-            if (inUse.has(token)) continue;
-            try {
-                await callTelegram(token, "deleteWebhook");
-                this.registered.delete(token);
-                console.log(`Removed the Telegram webhook of bot ${botId(token)} - no event flow uses it anymore.`);
-            } catch (error: any) {
-                failed = true;
-                console.error(`Could not remove the Telegram webhook of bot ${botId(token)}: ${errorText(error)}`);
-            }
-        }
-
-        if (failed) this.scheduleSync(RETRY_MS);
     }
 
     private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-        let body: string;
-        try {
-            body = request.method === "POST" ? await readBody(request) : "";
-        } catch {
-            return respond(response, 413, "Payload too large");
-        }
+        const body = request.method === "POST" ? await readBody(request) : "";
+        if (body === undefined) return respond(response, 413, "Payload too large");
+        if (!this.ready) return respond(response, 503, "Aquila unavailable");
 
         const result = resolveWebhookRequest(
             { method: request.method, url: request.url, secret: request.headers[SECRET_HEADER], body },
@@ -163,66 +104,42 @@ export class EventBridge {
         );
         if (result.status !== 200) return respond(response, result.status, result.message);
 
-        // Telegram waits for the answer before it sends the next update of the
-        // bot and retries on errors, so the update is acknowledged right away
-        // instead of after the flows ran.
-        respond(response, 200, "OK");
-        await this.dispatch(result.webhook, result.update);
+        // A slow execution stays in flight. Telegram's retry joins the same work.
+        const timer = setTimeout(() => respond(response, 503, "Delivery pending"), 8000);
+        try {
+            await this.dispatch(result.webhook, result.update);
+            respond(response, 200, "OK");
+        } finally {
+            clearTimeout(timer);
+        }
     }
 
-    async dispatch(webhook: BotWebhook, update: Parameters<typeof matchingFlows>[1]): Promise<void> {
+    async dispatch(webhook: BotWebhook, update: ApiUpdate): Promise<void> {
         const match = matchingFlows(webhook, update);
-        if (!match || match.flows.length === 0) return;
-
-        const payload =
-            match.identifier === "TelegramMessageReceived"
-                ? toEventPayload(mapTelegramMessage(update.message!))
-                : toEventPayload(mapTelegramCallbackQuery(update.callback_query!));
-
-        await fireFlows(this.action, match.flows, payload);
+        if (!match) return;
+        const payload = match.identifier === "TelegramMessageReceived"
+            ? toEventPayload(mapTelegramMessage(update.message!))
+            : toEventPayload(mapTelegramCallbackQuery(update.callback_query!));
+        await this.deliveries.deliver(this.action, `${webhook.path}/${update.update_id}`, match.flows, payload);
     }
 }
 
-/** The numeric bot id in front of the token's colon - public, unlike the token. */
-function botId(token: string): string {
-    return token.split(":")[0];
-}
-
-function errorText(error: any): string {
-    return error?.description ?? error?.message ?? String(error);
-}
-
-function readBody(request: IncomingMessage): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-
-        request.on("data", (chunk: Buffer) => {
-            size += chunk.length;
-            if (size > MAX_BODY_BYTES) {
-                request.destroy();
-                reject(new Error("Payload too large"));
-                return;
-            }
-            chunks.push(chunk);
-        });
-        request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-        request.on("error", reject);
-    });
+async function readBody(request: IncomingMessage): Promise<string | undefined> {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) {
+            request.resume();
+            return undefined;
+        }
+        chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString("utf8");
 }
 
 function respond(response: ServerResponse, status: number, message: string): void {
-    if (response.headersSent) return;
+    if (response.headersSent || response.destroyed) return;
     response.writeHead(status, { "Content-Type": "text/plain" });
     response.end(message);
-}
-
-async function fireFlows(action: Action, flows: ActionFlow[], payload: PlainValue): Promise<void> {
-    const results = await Promise.allSettled(flows.map((flow) => action.fire(flow.flowId, payload)));
-
-    results.forEach((result, index) => {
-        if (result.status === "fulfilled") return;
-        const reason: any = result.reason;
-        console.error(`Flow ${flows[index].flowId} failed: ${reason?.message ?? String(reason)}`);
-    });
 }

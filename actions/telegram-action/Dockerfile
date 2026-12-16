@@ -10,9 +10,12 @@ RUN corepack enable npm
 
 RUN npm ci
 
-COPY . .
+COPY tsconfig.json vite.config.ts ./
+COPY src/ ./src/
 
 RUN npm run build
+
+VOLUME ["/app/data"]
 
 # The webhook server Telegram delivers updates to (TELEGRAM_WEBHOOK_PORT).
 EXPOSE 8080
