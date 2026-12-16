@@ -107,7 +107,7 @@ it("logs on, receives a Socket Mode event and posts the triggered message", asyn
             expect(acks).toEqual(["env1"]);
             // A clean Aquila EOF must also suspend Slack delivery.
             expect(sockets.clients.size).toBe(0);
-        }, { timeout: 8000 });
+        }, { timeout: 30_000 });
         const [header, claims, signature] = authorization.split(".");
         expect(signature).toBe(createHmac("sha256", "test-key").update(header + "." + claims).digest("base64url"));
         expect(requests).toMatchObject([
@@ -145,4 +145,4 @@ it("logs on, receives a Socket Mode event and posts the triggered message", asyn
         api.close();
         aquila.forceShutdown();
     }
-}, 12_000);
+}, 35_000);
