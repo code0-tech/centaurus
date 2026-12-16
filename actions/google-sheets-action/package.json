@@ -12,7 +12,7 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@code0-tech/hercules": "^1.9.0",
+    "@code0-tech/hercules": "1.9.x",
     "@code0-tech/tucana": "^0.0.86",
     "axios": "^1.7.7",
     "google-auth-library": "^9.14.0",
@@ -30,7 +30,7 @@
   "lint": {
     "ignore": {
       "PKG-02": {
-        "reason": "Keep Zod 4.6.7 for GHSA-mrhx-c7xc-m3w5. The reference action pins 4.4.3, which is affected.",
+        "reason": "Limit Hercules to 1.9.x for this action. Keep Zod 4.6.7 for GHSA-mrhx-c7xc-m3w5. The reference action pins 4.4.3, which is affected.",
         "targets": [
           "package.json"
         ]
