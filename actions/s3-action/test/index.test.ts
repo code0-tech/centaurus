@@ -147,3 +147,7 @@ describe("getS3Client", () => {
         expect(() => getS3Client(context)).not.toThrow();
     });
 });
+
+it.each(["access_key_id", "secret_access_key"])("rejects %s without its counterpart", (field) => {
+    expect(() => getS3Client(makeContext({ [field]: "configured" }))).toThrow("S3_INCOMPLETE_CREDENTIALS");
+});

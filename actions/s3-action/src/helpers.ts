@@ -11,26 +11,40 @@ import { FunctionContext, RuntimeError } from "@code0-tech/hercules";
  * S3-compatible provider (MinIO, Cloudflare R2, DigitalOcean Spaces, ...) by
  * pointing `endpoint` at that provider.
  *
- * access_key_id / secret_access_key are optional: when either is left
+ * access_key_id / secret_access_key are optional: when both are left
  * unconfigured, the AWS SDK's default credential provider chain is used
  * instead (environment variables, shared config/credentials file, or an
  * IAM role), which is the common setup when this action runs inside AWS
  * (EC2/ECS/EKS) rather than with a static key pair.
  */
-export function getS3Client(context: FunctionContext): S3Client {
+export function getS3Client(context: FunctionContext, mode: "request" | "presign" = "request"): S3Client {
     const accessKeyId = (context.matchedConfig.findConfig("access_key_id") as string) || "";
     const secretAccessKey = (context.matchedConfig.findConfig("secret_access_key") as string) || "";
     const region = (context.matchedConfig.findConfig("region") as string) || "us-east-1";
     const endpoint = (context.matchedConfig.findConfig("endpoint") as string) || "";
 
+    if (Boolean(accessKeyId) !== Boolean(secretAccessKey)) {
+        throw new RuntimeError(
+            "S3_INCOMPLETE_CREDENTIALS",
+            "Configure both access_key_id and secret_access_key or leave both empty."
+        );
+    }
+
     return new S3Client({
         region,
+        // A presigned PUT has no body yet. Signing an empty CRC32 would reject the eventual upload.
+        ...(mode === "presign" ? { requestChecksumCalculation: "WHEN_REQUIRED" } : {}),
         ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),
         // A custom endpoint is only set for S3-compatible providers (MinIO,
         // R2, Spaces, ...), which virtually always require path-style
         // addressing. Real AWS S3 keeps using virtual-hosted-style requests.
         ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
     });
+}
+
+// Hercules rejects explicit undefined values, even on optional fields accepted by Zod.
+export function definedFields(fields: Record<string, unknown>) {
+    return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
 
 /**

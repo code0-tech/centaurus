@@ -1,4 +1,3 @@
-import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import {
     Description,
     DisplayIcon,
@@ -10,8 +9,8 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
-import { getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
-import { S3ObjectList, S3ObjectListSchema } from "../../data_types/s3ObjectList.js";
+import { listObjects } from "../list.js";
+import type { S3ObjectList } from "../../data_types/s3ObjectList.js";
 
 @Identifier("listObjects")
 @DisplayIcon("tabler:bucket")
@@ -61,34 +60,6 @@ export class ListObjectsFunction {
         MaxKeys?: number,
         ContinuationToken?: string
     ): Promise<S3ObjectList> {
-        const bucket = resolveBucket(context, Bucket);
-        const client = getS3Client(context);
-
-        try {
-            const result = await client.send(
-                new ListObjectsV2Command({
-                    Bucket: bucket,
-                    ...(Prefix ? { Prefix } : {}),
-                    ...(MaxKeys ? { MaxKeys } : {}),
-                    ...(ContinuationToken ? { ContinuationToken } : {}),
-                })
-            );
-
-            return S3ObjectListSchema.parse({
-                Bucket: bucket,
-                Prefix,
-                Objects: (result.Contents ?? []).map((object) => ({
-                    Key: object.Key,
-                    Size: object.Size,
-                    ETag: object.ETag,
-                    LastModified: object.LastModified?.toISOString(),
-                    StorageClass: object.StorageClass,
-                })),
-                IsTruncated: result.IsTruncated,
-                NextContinuationToken: result.NextContinuationToken,
-            });
-        } catch (error) {
-            throw toRuntimeError("S3_LIST_OBJECTS_FAILED", error);
-        }
+        return listObjects(context, "S3_LIST_OBJECTS_FAILED", Prefix, Bucket, MaxKeys, ContinuationToken);
     }
 }

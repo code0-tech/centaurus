@@ -10,7 +10,7 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
-import { getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
+import { definedFields, getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
 import { S3ObjectContent, S3ObjectContentSchema } from "../../data_types/s3ObjectContent.js";
 
 @Identifier("downloadFile")
@@ -49,11 +49,11 @@ export class DownloadFileFunction {
             const result = await client.send(new GetObjectCommand({ Bucket: bucket, Key }));
             const bytes = (await result.Body?.transformToByteArray()) ?? new Uint8Array();
 
-            return S3ObjectContentSchema.parse({
+            return S3ObjectContentSchema.parse(definedFields({
                 Key,
                 Bucket: bucket,
                 File: {
-                    contentType: result.ContentType,
+                    contentType: result.ContentType ?? "application/octet-stream",
                     fileName: Key.split("/").pop() || Key,
                     valueType: "base64",
                     value: Buffer.from(bytes).toString("base64"),
@@ -61,7 +61,7 @@ export class DownloadFileFunction {
                 ContentLength: result.ContentLength,
                 ETag: result.ETag,
                 LastModified: result.LastModified?.toISOString(),
-            });
+            }));
         } catch (error) {
             throw toRuntimeError("S3_DOWNLOAD_FILE_FAILED", error);
         }

@@ -1,5 +1,3 @@
-import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
     Description,
     DisplayIcon,
@@ -9,11 +7,10 @@ import {
     Identifier,
     Name,
     Parameter,
-    RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
-import { getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
-import { S3PresignedUrl, S3PresignedUrlSchema } from "../../data_types/s3PresignedUrl.js";
+import { presign } from "../presign.js";
+import type { S3PresignedUrl } from "../../data_types/s3PresignedUrl.js";
 
 @Identifier("createObjectPresignedUrl")
 @DisplayIcon("tabler:bucket")
@@ -43,7 +40,7 @@ import { S3PresignedUrl, S3PresignedUrlSchema } from "../../data_types/s3Presign
 @Parameter({
     runtimeName: "ExpiresInSeconds",
     name: [{ code: "en-US", content: "Expires in (seconds)" }],
-    description: [{ code: "en-US", content: "How long the URL stays valid, in seconds. Defaults to 900 (15 minutes)." }],
+    description: [{ code: "en-US", content: "Whole seconds from 1 to 604800. Defaults to 900 (15 minutes)." }],
     optional: true,
 })
 @Parameter({
@@ -62,29 +59,6 @@ export class CreateObjectPresignedUrlFunction {
         ExpiresInSeconds?: number,
         Bucket?: string
     ): Promise<S3PresignedUrl> {
-        const bucket = resolveBucket(context, Bucket);
-        const client = getS3Client(context);
-        const operation = Operation ?? "get";
-        const expiresIn = ExpiresInSeconds ?? 900;
-
-        if (operation !== "get" && operation !== "put") {
-            throw new RuntimeError("S3_INVALID_PRESIGNED_URL_OPERATION", `Operation must be 'get' or 'put', got '${operation}'.`);
-        }
-
-        try {
-            const command =
-                operation === "get" ? new GetObjectCommand({ Bucket: bucket, Key }) : new PutObjectCommand({ Bucket: bucket, Key });
-            const url = await getSignedUrl(client, command, { expiresIn });
-
-            return S3PresignedUrlSchema.parse({
-                Url: url,
-                Key,
-                Bucket: bucket,
-                Operation: operation,
-                ExpiresInSeconds: expiresIn,
-            });
-        } catch (error) {
-            throw toRuntimeError("S3_CREATE_OBJECT_PRESIGNED_URL_FAILED", error);
-        }
+        return presign(context, "S3_CREATE_OBJECT_PRESIGNED_URL_FAILED", Key, Operation, ExpiresInSeconds, Bucket);
     }
 }

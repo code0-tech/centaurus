@@ -10,7 +10,7 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
-import { getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
+import { definedFields, getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
 import { S3DeleteResult, S3DeleteResultSchema } from "../../data_types/s3DeleteResult.js";
 
 @Identifier("deleteObject")
@@ -47,13 +47,13 @@ export class DeleteObjectFunction {
         try {
             const result = await client.send(new DeleteObjectCommand({ Bucket: bucket, Key }));
 
-            return S3DeleteResultSchema.parse({
+            return S3DeleteResultSchema.parse(definedFields({
                 Key,
                 Bucket: bucket,
                 Deleted: true,
                 DeleteMarker: result.DeleteMarker,
                 VersionId: result.VersionId,
-            });
+            }));
         } catch (error) {
             throw toRuntimeError("S3_DELETE_OBJECT_FAILED", error);
         }

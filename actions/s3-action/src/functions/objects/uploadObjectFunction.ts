@@ -10,7 +10,7 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
-import { getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
+import { definedFields, getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
 import { S3Object, S3ObjectSchema } from "../../data_types/s3Object.js";
 
 @Identifier("uploadObject")
@@ -69,13 +69,13 @@ export class UploadObjectFunction {
                 })
             );
 
-            return S3ObjectSchema.parse({
+            return S3ObjectSchema.parse(definedFields({
                 Key,
                 Bucket: bucket,
                 ETag: result.ETag,
                 Location: `${bucket}/${Key}`,
                 VersionId: result.VersionId,
-            });
+            }));
         } catch (error) {
             throw toRuntimeError("S3_UPLOAD_OBJECT_FAILED", error);
         }

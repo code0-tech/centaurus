@@ -11,7 +11,7 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
-import { getS3Client, resolveBucket, resolveObjectKey, toRuntimeError } from "../../helpers.js";
+import { definedFields, getS3Client, resolveBucket, resolveObjectKey, toRuntimeError } from "../../helpers.js";
 import { S3Object, S3ObjectSchema } from "../../data_types/s3Object.js";
 
 @Identifier("uploadFiles")
@@ -61,13 +61,16 @@ import { S3Object, S3ObjectSchema } from "../../data_types/s3Object.js";
 export class UploadFilesFunction {
     async run(context: FunctionContext, Files: File<"*/*">[], KeyPrefix?: string, Bucket?: string): Promise<S3Object[]> {
         const bucket = resolveBucket(context, Bucket);
+        // Resolve every key before starting a PUT so a bad filename cannot cause a partial upload.
+        const uploads = (Files ?? []).map((file) => ({
+            file,
+            key: resolveObjectKey(file.fileName, KeyPrefix),
+        }));
         const client = getS3Client(context);
-        const files = Files ?? [];
 
         try {
             return await Promise.all(
-                files.map(async (file) => {
-                    const key = resolveObjectKey(file.fileName, KeyPrefix);
+                uploads.map(async ({ file, key }) => {
                     const body = Buffer.from(file.value, "base64");
                     // `file.contentType` is generic/unknown at the schema level (hercules'
                     // FILE value doesn't parameterize it), but it's a string at runtime.
@@ -82,13 +85,13 @@ export class UploadFilesFunction {
                         })
                     );
 
-                    return S3ObjectSchema.parse({
+                    return S3ObjectSchema.parse(definedFields({
                         Key: key,
                         Bucket: bucket,
                         ETag: result.ETag,
                         Location: `${bucket}/${key}`,
                         VersionId: result.VersionId,
-                    });
+                    }));
                 })
             );
         } catch (error) {

@@ -10,7 +10,7 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
-import { getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
+import { definedFields, getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
 import { S3ObjectData, S3ObjectDataSchema } from "../../data_types/s3ObjectData.js";
 
 @Identifier("downloadObject")
@@ -49,7 +49,7 @@ export class DownloadObjectFunction {
             const result = await client.send(new GetObjectCommand({ Bucket: bucket, Key }));
             const data = (await result.Body?.transformToString("utf-8")) ?? "";
 
-            return S3ObjectDataSchema.parse({
+            return S3ObjectDataSchema.parse(definedFields({
                 Key,
                 Bucket: bucket,
                 Data: data,
@@ -57,7 +57,7 @@ export class DownloadObjectFunction {
                 ContentLength: result.ContentLength,
                 ETag: result.ETag,
                 LastModified: result.LastModified?.toISOString(),
-            });
+            }));
         } catch (error) {
             throw toRuntimeError("S3_DOWNLOAD_OBJECT_FAILED", error);
         }
