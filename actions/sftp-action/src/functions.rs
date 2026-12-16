@@ -7,7 +7,7 @@
 
 use hercules_sdk::{
     Arguments, FunctionContext, HerculesError, PlainValue, Result, RuntimeFunctionHandler,
-    async_trait,
+    RuntimeFunctionReturn, async_trait,
 };
 
 use crate::client::SftpConnection;
@@ -48,7 +48,11 @@ pub struct ReadFile;
 
 #[async_trait]
 impl RuntimeFunctionHandler for ReadFile {
-    async fn run(&self, context: &FunctionContext, args: &Arguments) -> Result<PlainValue> {
+    async fn run(
+        &self,
+        context: &FunctionContext,
+        args: &Arguments,
+    ) -> Result<RuntimeFunctionReturn> {
         let path: String = args.get("path")?;
         log::info!("reading {path:?}");
 
@@ -64,7 +68,7 @@ impl RuntimeFunctionHandler for ReadFile {
             )
         })?;
 
-        Ok(PlainValue::String(text))
+        Ok(PlainValue::String(text).into())
     }
 }
 
@@ -93,7 +97,11 @@ pub struct WriteFile;
 
 #[async_trait]
 impl RuntimeFunctionHandler for WriteFile {
-    async fn run(&self, context: &FunctionContext, args: &Arguments) -> Result<PlainValue> {
+    async fn run(
+        &self,
+        context: &FunctionContext,
+        args: &Arguments,
+    ) -> Result<RuntimeFunctionReturn> {
         let path: String = args.get("path")?;
         let content: String = args.get("content")?;
         log::info!("writing {} byte(s) to {path:?}", content.len());
@@ -104,7 +112,7 @@ impl RuntimeFunctionHandler for WriteFile {
             .await
             .map_err(op_error)?;
 
-        Ok(PlainValue::Null)
+        Ok(PlainValue::Null.into())
     }
 }
 
@@ -128,7 +136,11 @@ pub struct DeleteFile;
 
 #[async_trait]
 impl RuntimeFunctionHandler for DeleteFile {
-    async fn run(&self, context: &FunctionContext, args: &Arguments) -> Result<PlainValue> {
+    async fn run(
+        &self,
+        context: &FunctionContext,
+        args: &Arguments,
+    ) -> Result<RuntimeFunctionReturn> {
         let path: String = args.get("path")?;
         log::info!("deleting {path:?}");
 
@@ -138,7 +150,7 @@ impl RuntimeFunctionHandler for DeleteFile {
             .await
             .map_err(op_error)?;
 
-        Ok(PlainValue::Null)
+        Ok(PlainValue::Null.into())
     }
 }
 
@@ -163,7 +175,11 @@ pub struct ListDirectory;
 
 #[async_trait]
 impl RuntimeFunctionHandler for ListDirectory {
-    async fn run(&self, context: &FunctionContext, args: &Arguments) -> Result<PlainValue> {
+    async fn run(
+        &self,
+        context: &FunctionContext,
+        args: &Arguments,
+    ) -> Result<RuntimeFunctionReturn> {
         let path: String = args.get("path")?;
         log::info!("listing {path:?}");
 
@@ -173,6 +189,6 @@ impl RuntimeFunctionHandler for ListDirectory {
             .await
             .map_err(op_error)?;
 
-        Ok(serde_json::to_value(entries)?)
+        Ok(serde_json::to_value(entries)?.into())
     }
 }
