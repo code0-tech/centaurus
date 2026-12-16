@@ -16,7 +16,7 @@ import { S3Object, S3ObjectSchema } from "../../data_types/s3Object.js";
 
 @Identifier("uploadFiles")
 @DisplayIcon("tabler:bucket")
-@Signature('(Files: FILE<"*/*">[], KeyPrefix?: string, Bucket?: string): S3_OBJECT[]')
+@Signature("(Files: FILE<string>[], KeyPrefix?: string, Bucket?: string): S3_OBJECT[]")
 @Name({ code: "en-US", content: "Upload files" })
 @DisplayMessage({ code: "en-US", content: "Upload files under ${KeyPrefix}" })
 @Documentation({
@@ -59,7 +59,7 @@ import { S3Object, S3ObjectSchema } from "../../data_types/s3Object.js";
     optional: true,
 })
 export class UploadFilesFunction {
-    async run(context: FunctionContext, Files: File<"*/*">[], KeyPrefix?: string, Bucket?: string): Promise<S3Object[]> {
+    async run(context: FunctionContext, Files: File<string>[], KeyPrefix?: string, Bucket?: string): Promise<S3Object[]> {
         const bucket = resolveBucket(context, Bucket);
         // Resolve every key before starting a PUT so a bad filename cannot cause a partial upload.
         const uploads = (Files ?? []).map((file) => ({
