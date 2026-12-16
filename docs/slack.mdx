@@ -1,0 +1,246 @@
+---
+title: Slack
+description: Start flows from Slack events and slash commands, reply in threads and manage channels.
+---
+
+Use Slack Socket Mode to receive events without a public webhook. Install the app in the workspace and invite
+its bot to the channels it needs.
+
+## Configuration and credentials
+
+Enable **Socket Mode** in the Slack app settings. Under **Event Subscriptions**, subscribe to the events each
+flow uses. Create slash commands in the app. Reinstall the app after changing its scopes or subscriptions.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `appToken` | Triggers | App-level token from **Basic Information** with `connections:write`. |
+| `botToken` | Functions | Bot user OAuth token from **OAuth & Permissions**. |
+
+Grant `chat:write` for messages, `im:write` for opening direct messages, `reactions:write` for reactions and
+`files:write` for uploads. Channel management uses `channels:manage` or `groups:write`. Email lookup needs
+`users:read` and `users:read.email`. Subscribe with `channels:history`, `app_mentions:read`, `reactions:read` or
+`channels:read` for the corresponding public channel events.
+
+## Triggers
+
+### Slack message posted
+
+`SlackMessagePosted` receives new messages such as `message.channels`. It skips edits, deletions, join notices
+and bot posts. The flow receives `SLACK_MESSAGE_POSTED_EVENT_PAYLOAD`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Slack app token (`appToken`) | Required `SLACK_APP_TOKEN`. App-level token for Socket Mode. |
+| Channel ID (`channelId`) | Optional text. Empty matches all channels. |
+
+### Slack app mentioned
+
+`SlackAppMentioned` receives `app_mention` when someone mentions the bot. The flow receives
+`SLACK_APP_MENTION_EVENT_PAYLOAD`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Slack app token (`appToken`) | Required `SLACK_APP_TOKEN`. App-level token for Socket Mode. |
+| Channel ID (`channelId`) | Optional text. Empty matches all channels. |
+
+### Slack reaction added
+
+`SlackReactionAdded` receives `reaction_added` on a message or file. A message link matches both the channel and
+timestamp. A separate channel filter must agree with the link. The flow receives
+`SLACK_REACTION_ADDED_EVENT_PAYLOAD`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Slack app token (`appToken`) | Required `SLACK_APP_TOKEN`. App-level token for Socket Mode. |
+| Channel ID (`channelId`) | Optional text. Empty matches all channels. |
+| Message ID (`messageId`) | Optional text. Timestamp or link. Empty matches all items. |
+
+### Slack channel created
+
+`SlackChannelCreated` receives `channel_created` for a new public channel. The flow receives
+`SLACK_CHANNEL_CREATED_EVENT_PAYLOAD`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Slack app token (`appToken`) | Required `SLACK_APP_TOKEN`. App-level token for Socket Mode. |
+
+### Slack slash command
+
+`SlackSlashCommand` acknowledges the command without a visible reply. Post to `channel_id` to answer in the
+channel. The flow receives `SLACK_SLASH_COMMAND_PAYLOAD`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Slack app token (`appToken`) | Required `SLACK_APP_TOKEN`. App-level token for Socket Mode. |
+| `command` | Optional text. Omit for all. Slash and case are ignored. |
+| Channel ID (`channelId`) | Optional text. Empty matches all channels. |
+
+## Functions
+
+Supply `text`, `embed` or both when sending a message. A `SLACK_EMBED` can include text `title`, `text`,
+`imageUrl`, `thumbnailUrl` and `footer`, plus a `fields` list of objects with text `name` and `value`.
+
+### Post message
+
+`slackPostMessage` posts to a conversation the bot belongs to. Returns `SLACK_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| Channel ID (`channelId`) | Required text. Target conversation ID. |
+| `text` | Optional text. Message body. |
+| `embed` | Optional `SLACK_EMBED`. One rich message object. |
+
+### Reply in thread
+
+`slackReplyInThread` adds a reply under an existing message. Returns `SLACK_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| Channel ID (`channelId`) | Required text. Target conversation ID. |
+| Parent message ID (`parentMessageId`) | Required text. Parent `ts` or message link. |
+| `text` | Optional text. Message body. |
+| `embed` | Optional `SLACK_EMBED`. One rich message object. |
+
+### Update message
+
+`slackUpdateMessage` replaces the text and embed of a message posted by this app. Returns `SLACK_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| Channel ID (`channelId`) | Required text. Target conversation ID. |
+| Message ID (`messageId`) | Required text. Message timestamp or copied Slack link. |
+| `text` | Optional text. Message body. |
+| `embed` | Optional `SLACK_EMBED`. One rich message object. |
+
+### Delete message
+
+`slackDeleteMessage` removes a message posted by this app and reports whether Slack accepted the deletion.
+Returns `BOOLEAN`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| Channel ID (`channelId`) | Required text. Target conversation ID. |
+| Message ID (`messageId`) | Required text. Message timestamp or copied Slack link. |
+
+### Add reaction
+
+`slackAddReaction` adds a named emoji and reports whether Slack accepted it. Returns `BOOLEAN`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| Channel ID (`channelId`) | Required text. Target conversation ID. |
+| Message ID (`messageId`) | Required text. Message timestamp or copied Slack link. |
+| `emoji` | Required text. Name such as `white_check_mark`, without colons. |
+
+### Send direct message
+
+`slackSendDirectMessage` opens or reuses a direct conversation and sends the message. Returns `SLACK_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| User ID (`user`) | Required text. Email address, user ID or mention. |
+| `text` | Optional text. Message body. |
+| `embed` | Optional `SLACK_EMBED`. One rich message object. |
+
+### Upload file
+
+`slackUploadFile` uploads a file and shares it in the channel. Returns `SLACK_FILE`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| Channel ID (`channelId`) | Required text. Target conversation ID. |
+| `file` | Required `FILE<TEXT>`. Base64 `value` and `fileName` with extension. |
+| `title` | Optional text. Defaults to the file name. |
+
+### Create channel
+
+`slackCreateChannel` creates a channel and joins it as the app. Returns `SLACK_CHANNEL`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| `name` | Required text. Up to 80 lowercase letters, digits, hyphens or underscores. |
+| Private (`isPrivate`) | Optional boolean. Defaults to false. |
+
+### Invite to channel
+
+`slackInviteToChannel` invites one user. Inviting an existing member can fail. Returns `SLACK_CHANNEL`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| Channel ID (`channelId`) | Required text. Target conversation ID. |
+| User ID (`user`) | Required text. Email address, user ID or mention. |
+
+### Get user by email
+
+`slackGetUserByEmail` looks up a workspace member by email address. Returns `SLACK_USER`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| `email` | Required text. Member email. |
+
+### Set channel topic
+
+`slackSetChannelTopic` changes the topic and posts a visible channel notice. Returns `SLACK_CHANNEL`.
+
+| Input | Value |
+| --- | --- |
+| Slack bot token (`botToken`) | Required `SLACK_BOT_TOKEN`. Bot user OAuth token. |
+| Channel ID (`channelId`) | Required text. Target conversation ID. |
+| `topic` | Required text. Up to 250 characters. |
+
+## Output fields
+
+Dates are Unix microseconds. Message identifiers (`ts` and `thread_ts`) are text. Pass them unchanged. Optional
+fields that Slack omits can be null.
+
+### Event fields
+
+The four Events API triggers return a text `type`, an `event` object, optional text `team_id`, `api_app_id`,
+`event_id` and `event_context`, and an optional `event_time` date. Inside `event`, `type` is text and `event_ts`
+is an optional date.
+
+| Event | Fields inside `event` |
+| --- | --- |
+| Message or mention | Text `channel` and `ts`, nullable text `user`, `bot_id`, `text`, `thread_ts` and `team`. |
+| Message only | Nullable text `subtype` and `channel_type`. |
+| Reaction | Text `user` and `reaction`, nullable text `item_user` and an `item` object. |
+| Reaction target | `item.type` is text. `item.channel`, `item.ts` and `item.file` can be null. |
+| Channel created | `channel.id`, nullable text `name` and `creator`, date `created` and boolean `is_channel`. |
+
+Slash commands deliver `command` directly. The remaining fields are nullable text, including `text`,
+`channel_id`, `channel_name`, `user_id`, `user_name`, `team_id`, `team_domain`, `enterprise_id`,
+`enterprise_name`, `is_enterprise_install`, `api_app_id`, `trigger_id` and the sensitive `response_url`.
+
+### Function results
+
+| Result | Fields |
+| --- | --- |
+| `SLACK_MESSAGE` | Boolean `ok`, text `channel`, `ts`, `thread_ts`, `text`, `type`, `subtype` and `permalink`. |
+| Message author | Text `user`, `bot_id`, `app_id` and `team`. |
+| `SLACK_CHANNEL` | Text `id`, `name` and `creator`, date `created` and numeric `num_members`. |
+| Channel flags | Booleans `is_channel`, `is_group`, `is_im`, `is_mpim`, `is_private` and `is_archived`. |
+| Channel details | `topic` and `purpose` objects with text `value` and `creator` and a `last_set` date. |
+| `SLACK_FILE` | Text `id`, `name`, `title`, `mimetype`, `filetype`, `pretty_type`, `user` and `mode`. |
+| File metadata | Numeric `size`, dates `created` and `timestamp`, booleans `is_external` and `is_public`. |
+| File links | Text `permalink`, `permalink_public` and `url_private`, plus a list of channel IDs in `channels`. |
+| `SLACK_USER` | Text `id`, `team_id`, `name`, `real_name` and `tz`. Booleans `is_admin`, `is_owner`, `is_bot` and `deleted`. |
+| User `profile` | Text `real_name`, `display_name`, `email`, `title`, `phone`, `status_text`, `status_emoji` and `image_512`. |
+
+## Example flow
+
+Reply in a thread when someone mentions the app.
+
+1. Subscribe to `app_mention`. Choose **Slack app mentioned** with the app token and your test channel ID.
+2. Connect **Reply in thread** using the bot token. Use `event.channel` for `channelId` and `event.ts` for
+   `parentMessageId`. Set `text` to `Thanks, I’ll take a look.`
+3. Mention the bot in a new top-level message. Check the message thread for the reply.

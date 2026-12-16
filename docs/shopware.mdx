@@ -1,0 +1,71 @@
+---
+title: Shopware
+description: Start a flow when a Shopware order is placed, cancelled or paid.
+---
+
+Follow a purchase from checkout to payment. The paid event tracks a transaction, so an order with multiple
+transactions can produce more than one notification. This action provides triggers only.
+
+## Configuration and credentials
+
+Register the events in your Shopware app with access to order data. No Shopware API credential is required in
+the action. Verify the Shopware signature in a trusted receiver before forwarding each event to its own REST
+route. The action does not check the signature.
+
+## Triggers
+
+Each trigger uses [REST](./rest.mdx) to receive a JSON `POST`. Give each event its own route. In project `demo`,
+a route of `/orders` receives requests at `/demo/orders`.
+
+| Trigger input | Effect |
+| --- | --- |
+| URL (`http_url`) | Required `HTTP_URL`. Enter a unique path starting with `/`. |
+| Authentication type (`http_auth`) | Optional `REST_AUTH_TYPE`. Omit for no REST authentication. |
+| Authentication value (`http_auth_value`) | `REST_AUTH_VALUE` matching your chosen method. Omit without authentication. |
+
+The trigger supplies `http_method` (`POST`), `http_schema` (`application/json`) and a hidden `input_schema`
+setting. The flow receives `REST_ADAPTER_INPUT<T>`. Read the event from `payload` and request details from
+`headers`, `path_params` and `query_params` (maps of text values). Use **Respond** to acknowledge delivery.
+
+### Shopware order placed
+
+`ShopwareOrderPlacedWebhook` receives `checkout.order.placed` after checkout. The `payload` type is
+`ShopwareOrderPlacedWebhookPayload`.
+
+### Shopware order cancelled
+
+`ShopwareOrderCancelledWebhook` receives `state_enter.order.state.cancelled` when the order enters the cancelled
+state. The `payload` type is `ShopwareOrderCancelledWebhookPayload`.
+
+### Shopware order paid
+
+`ShopwareOrderPaidWebhook` receives `state_enter.order_transaction.state.paid` when a transaction enters the
+paid state. The `payload` type is `ShopwareOrderPaidWebhookPayload`.
+
+## Output fields
+
+All three events wrap the order in `payload.data.payload.order`. Keep the two `payload` levels when mapping a
+field.
+
+| Field inside `payload` | Value |
+| --- | --- |
+| `data.event` | Text event name from the selected subscription. |
+| `data.payload.order` | `ShopwareOrder` object. `id`, `currencyId` and `orderDateTime` are text. |
+| `data.payload.order.orderNumber` | Optional text order number. |
+| `data.payload.order.amountTotal` | Optional numeric total. |
+| `source` | Object with text `url`, `appVersion`, `shopId` and optional `eventId`. |
+| `timestamp` | Integer event timestamp. |
+
+The
+[order definition](https://github.com/code0-tech/centaurus/blob/main/actions/shopware-action/src/generated/shopware-schemas.ts)
+also describes the nested items and addresses.
+
+## Example flow
+
+Record which order a payment notification belongs to.
+
+1. Set **Shopware order paid** to `/shopware/paid` and route verified `state_enter.order_transaction.state.paid`
+   deliveries there.
+2. Connect **Respond** with status `200` and content type `text/plain`. Set its payload to
+   `payload.data.payload.order.id`.
+3. Mark a test transaction paid. Check the returned ID against the order in Shopware.

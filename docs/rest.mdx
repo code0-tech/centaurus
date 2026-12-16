@@ -1,0 +1,76 @@
+---
+title: REST
+description: Start a flow from an HTTP request and send a response back to the caller.
+---
+
+Use REST to receive webhooks or expose an endpoint. Give each route a path within the project and finish each
+branch that handles a request with **Respond**.
+
+## Configuration and credentials
+
+Set authentication on the trigger. There is no shared service credential. To publish an endpoint behind a proxy,
+configure the action process with the address callers use and terminate TLS at the proxy.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `HTTP_SERVER_HOST` and `HTTP_SERVER_PORT` | No | Listen on this address and port. Defaults to `0.0.0.0:8080`. |
+| `EXTERNAL_HTTP_SERVER_HOST` and `EXTERNAL_HTTP_SERVER_PORT` | No | Advertised host and port. Default to the listener. |
+| `HTTPS_CONFIGURED` | No | Set to `true` to advertise HTTPS. Defaults to `false`. |
+| `HERCULES_REST_MAX_BODY_BYTES` | No | Maximum request size in bytes. Defaults to 10,485,760 (10 MiB). |
+| `HERCULES_REST_BODY_READ_TIMEOUT_SECS` | No | Time to read the body. Defaults to 30 seconds. |
+| `HERCULES_EXECUTION_TIMEOUT_SECS` | No | Time to wait for the flow's response. Defaults to 30 seconds. |
+
+## Triggers
+
+### Webhook
+
+`REST` matches the method and the entire path, including the project slug. For project `demo` and URL
+`/orders/:id`, a request to `/demo/orders/42` sets `path_params.id` to `"42"`.
+
+| Trigger input | Effect |
+| --- | --- |
+| URL (`http_url`) | Required `HTTP_URL`. Enter a unique path starting with `/`, without the project slug. |
+| Method (`http_method`) | Required `HTTP_METHOD`, for example `GET` or `POST`. |
+| Content type (`http_schema`) | Optional `HTTP_SCHEMA` such as `application/json`. Omit for a bodyless request. |
+| Authentication type (`http_auth`) | Optional `REST_AUTH_TYPE`. Omit to allow anonymous requests. |
+| Authentication value (`http_auth_value`) | `REST_AUTH_VALUE`. Required when you select authentication. |
+| Input schema (`input_schema`) | Optional JSON Schema for the body. Omit to skip schema validation. |
+
+For **Bearer static**, supply the expected token. For **Bearer JWT**, supply the HS256 signing secret.
+**Basic** takes an object with `username` and `password`. **HubSpot** takes `clientSecret` and the full
+`requestUrl`, as described in [HubSpot](./hubspot.mdx). Failed authentication returns HTTP 401 before the flow runs.
+
+The caller's `Content-Type` header determines how REST parses the body. Without it, REST treats the body as text.
+An unsupported format returns 415. Invalid JSON or a failed schema check returns 400.
+
+The trigger outputs `REST_ADAPTER_INPUT<T>` with these fields.
+
+| Field | Value |
+| --- | --- |
+| `payload` | Parsed body of type `T`. Absent for an empty body. |
+| `headers` | Object of header names and text values. Treat authorization headers as secrets. |
+| `query_params` | Object of decoded text values. For a repeated key, the last value wins. |
+| `path_params` | Object of text values captured from the URL. |
+| `raw_body` | Original UTF-8 text for a verified HubSpot request. Otherwise absent. |
+
+## Functions
+
+### Respond
+
+`rest::control::respond` answers the waiting HTTP request and returns nothing. Only the first response reaches the
+client. If the flow never responds, the caller can receive HTTP 504. A manual run has no waiting HTTP client.
+
+| Input | Value |
+| --- | --- |
+| HTTP status code (`http_status_code`) | Required `HTTP_STATUS_CODE` number, such as `200`. |
+| Content type (`http_schema`) | Required `HTTP_SCHEMA`, such as `text/plain` or `application/json`. |
+| Response payload (`payload`) | Required `HTTP_PAYLOAD`. Supply an object for JSON or text for a plain text response. |
+| Response headers (`headers`) | Optional object of header names and text values. Defaults to an empty object. |
+
+## Example flow
+
+Echo a path parameter on a local test endpoint.
+
+1. In project `demo`, add **Webhook** with method `GET` and URL `/hello/:name`. Leave authentication empty for this test.
+2. Connect **Respond** with status `200` and content type `text/plain`. Set **Response payload** to `path_params.name`.
+3. Run `curl http://localhost:8080/demo/hello/Ada` against the local action. The response body should be `Ada`.

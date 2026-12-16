@@ -14,26 +14,27 @@ the actions you actually use.
 
 | Action | What it does |
 |--------|--------------|
-| [AI](https://github.com/code0-tech/centaurus/tree/main/actions/ai-action) | AI agents that use your models, flows and MCP servers as tools. |
-| [Airtable](https://github.com/code0-tech/centaurus/tree/main/actions/airtable-action) | Creates, searches and updates records and starts flows when records change. |
-| [Cron](https://github.com/code0-tech/centaurus/tree/main/actions/cron-action) | Starts flows on a cron schedule. |
-| [Discord](https://github.com/code0-tech/centaurus/tree/main/actions/discord-action) | Sends and manages messages, reactions and roles, and reacts to Discord events. |
-| [GitHub](https://github.com/code0-tech/centaurus/tree/main/actions/github-action) | Manages issues, pull requests, reviews, labels, releases and repositories, and reacts to GitHub webhooks. |
-| [GLS](https://github.com/code0-tech/centaurus/tree/main/actions/gls-action) | Creates, validates, cancels, reprints and reports shipments through the GLS ShipIt API. |
-| [Google Sheets](https://github.com/code0-tech/centaurus/tree/main/actions/google-sheets-action) | Reads and writes cells and starts flows when rows change. |
-| [HubSpot](https://github.com/code0-tech/centaurus/tree/main/actions/hubspot-action) | Starts flows from signed webhooks and manages contacts, companies, deals, notes and associations. |
-| [MCP](https://github.com/code0-tech/centaurus/tree/main/actions/mcp-action) | Exposes every flow connected to it as an MCP tool. |
-| [Notion](https://github.com/code0-tech/centaurus/tree/main/actions/notion-action) | Reads and writes pages, queries databases, searches and polls for changes. |
-| [REST](https://github.com/code0-tech/centaurus/tree/main/actions/rest-action) | Starts flows from incoming HTTP requests. |
+| [AI](./ai.mdx) | Runs AI agents with your models and tools and extracts structured data from text. |
+| [Airtable](./airtable.mdx) | Creates, searches and updates records and starts flows when records change. |
+| [Cron](./cron.mdx) | Starts flows on a cron schedule. |
+| [Discord](./discord.mdx) | Sends and manages messages, reactions and roles, and reacts to Discord events. |
+| [GitHub](./github.mdx) | Manages issues, pull requests, reviews, labels, releases and repositories, and reacts to GitHub webhooks. |
+| [GLS](./gls.mdx) | Creates, validates, cancels, reprints and reports shipments through the GLS ShipIt API. |
+| [Google Sheets](./google-sheets.mdx) | Reads and writes cells and starts flows when rows change. |
+| [HubSpot](./hubspot.mdx) | Starts flows from signed webhooks and manages contacts, companies, deals, notes and associations. |
+| [MCP](./mcp.mdx) | Exposes every flow connected to it as an MCP tool. |
+| [Notion](./notion.mdx) | Reads, writes and searches pages and watches databases for changes. |
+| [REST](./rest.mdx) | Starts flows from incoming HTTP requests and sends responses to callers. |
+| [S3](./s3.mdx) | Uploads, downloads, lists and deletes objects and creates temporary URLs for S3-compatible storage. |
 | [SFTP](./sftp.mdx) | Reads and writes UTF-8 files, lists directories and deletes files over SSH. |
-| [Shopify](https://github.com/code0-tech/centaurus/tree/main/actions/shopify-action) | Reacts to order, fulfillment and refund webhooks from a Shopify store. |
-| [Shopware](https://github.com/code0-tech/centaurus/tree/main/actions/shopware-action) | Reacts to order placed, paid and cancelled webhooks from a Shopware store. |
-| [Slack](https://github.com/code0-tech/centaurus/tree/main/actions/slack-action) | Sends messages and files, manages channels and starts flows from Slack events and slash commands. |
-| [SMTP](https://github.com/code0-tech/centaurus/tree/main/actions/smtp-action) | Sends emails through any SMTP server. |
-| [Stripe](https://github.com/code0-tech/centaurus/tree/main/actions/stripe-action) | Manages customers, payment intents and refunds, and reacts to Stripe webhooks. |
-| [Telegram](https://github.com/code0-tech/centaurus/tree/main/actions/telegram-action) | Sends messages, photos and documents, and reacts to messages and inline buttons. |
-| [Twilio](https://github.com/code0-tech/centaurus/tree/main/actions/twilio-action) | Sends SMS, MMS and channel messages such as WhatsApp through the Twilio Messages API. |
-| [WooCommerce](https://github.com/code0-tech/centaurus/tree/main/actions/woocommerce-action) | Reacts to order created and updated webhooks from a WooCommerce store. |
+| [Shopify](./shopify.mdx) | Reacts to order, fulfillment and refund webhooks from a Shopify store. |
+| [Shopware](./shopware.mdx) | Reacts to order placed, paid and cancelled webhooks from a Shopware store. |
+| [Slack](./slack.mdx) | Sends messages and files, manages channels and starts flows from Slack events and slash commands. |
+| [SMTP](./smtp.mdx) | Sends emails through any SMTP server. |
+| [Stripe](./stripe.mdx) | Manages customers, payment intents and refunds, and reacts to Stripe webhooks. |
+| [Telegram](./telegram.mdx) | Sends messages, photos and documents, and reacts to messages and inline buttons. |
+| [Twilio](./twilio.mdx) | Sends SMS, MMS and channel messages such as WhatsApp through the Twilio Messages API. |
+| [WooCommerce](./woocommerce.mdx) | Reacts to order created and updated webhooks from a WooCommerce store. |
 
 ## Running an action
 
@@ -48,5 +49,6 @@ docker build -t <action-name> .
 
 CI also publishes an image for every build to `ghcr.io/code0-tech/centaurus/ci-builds/<action-name>`.
 
-Start the container next to your runtime and pass the address of your runtime, the auth token and any settings the
-action needs, such as API keys, as environment variables. The action's folder shows which variables it reads.
+Start the container next to your runtime. Check the action's folder for the runtime address and authentication
+environment variables. Open its page above to see which credentials belong in project settings and which to
+supply on individual nodes.

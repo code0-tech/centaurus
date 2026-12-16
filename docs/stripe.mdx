@@ -1,0 +1,115 @@
+---
+title: Stripe
+description: Create customers and payment intents, issue refunds and receive payment events.
+---
+
+Use a payment intent to start collecting a payment. Creating one does not complete the payment. Check its status
+later or listen for a successful payment.
+
+## Configuration and credentials
+
+In the project's Stripe configuration, use a test key from the Stripe Dashboard with access to the operations
+you need. Restrict access to customer data, payment intents and refunds as appropriate.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `secret_key` | For functions | Stripe secret API key. Keep it separate from webhook credentials. |
+| `api_version` | No | Pin a Stripe API version. If empty, the action leaves version selection to the SDK. |
+| `webhook_secret` | No | Declared signing secret setting. Setting it does not enable signature verification. |
+
+Before forwarding events to REST, verify the Stripe signature on the original request body in a trusted
+receiver. Route only the expected event type to each path and deduplicate by event ID.
+
+## Triggers
+
+Each trigger uses [REST](./rest.mdx) to receive a JSON `POST`. Give each event its own route. In project `demo`,
+a route of `/orders` receives requests at `/demo/orders`.
+
+| Trigger input | Effect |
+| --- | --- |
+| URL (`http_url`) | Required `HTTP_URL`. Enter a unique path starting with `/`. |
+| Authentication type (`http_auth`) | Optional `REST_AUTH_TYPE`. Omit for no REST authentication. |
+| Authentication value (`http_auth_value`) | `REST_AUTH_VALUE` matching your chosen method. Omit without authentication. |
+
+The trigger supplies `http_method` (`POST`), `http_schema` (`application/json`) and a hidden `input_schema`
+setting. The flow receives `REST_ADAPTER_INPUT<T>`. Read the event from `payload` and request details from
+`headers`, `path_params` and `query_params` (maps of text values). Use **Respond** to acknowledge delivery.
+
+### Stripe payment intent succeeded
+
+`StripePaymentIntentSucceededWebhook` receives `payment_intent.succeeded`. Read the payment intent from
+`payload.data.object`. The `payload` type is `StripePaymentIntentSucceededWebhookPayload`.
+
+### Stripe charge refunded
+
+`StripeChargeRefundedWebhook` receives `charge.refunded`. The object in `payload.data.object` is the charge,
+including its cumulative `amount_refunded`. The `payload` type is `StripeChargeRefundedWebhookPayload`.
+
+## Functions
+
+### Create customer
+
+`createCustomer` creates a customer. Repeating the call can create a duplicate. Returns `STRIPE_CUSTOMER`.
+
+| Input | Value |
+| --- | --- |
+| `email` | Optional text. Customer email address. |
+| `name` | Optional text. Customer name. |
+| `description` | Optional text. Description to save in Stripe. |
+
+### Create payment intent
+
+`createPaymentIntent` creates an intent for the amount in the currency’s smallest unit. Returns
+`STRIPE_PAYMENT_INTENT`.
+
+| Input | Value |
+| --- | --- |
+| `amount` | Required number. Integer in minor units, such as cents. |
+| `currency` | Required text. Lowercase three-letter code, such as `eur`. |
+| `customer` | Optional text. Existing customer ID. |
+| `description` | Optional text. Description to save in Stripe. |
+
+### Retrieve payment intent
+
+`retrievePaymentIntent` reads the latest state of an intent. Returns `STRIPE_PAYMENT_INTENT`.
+
+| Input | Value |
+| --- | --- |
+| Payment intent ID (`paymentIntentId`) | Required text. Payment intent ID. |
+
+### Create refund
+
+`createRefund` requests a full or partial refund against an existing payment. Check previous refunds before
+retrying. Returns `STRIPE_REFUND`.
+
+| Input | Value |
+| --- | --- |
+| Payment intent ID (`paymentIntent`) | Required text. ID of the intent to refund. |
+| `amount` | Optional number. Minor units. Omit to refund the remaining amount. |
+
+## Output fields
+
+Webhook `payload` fields include text `id`, `object` and `type`, numeric `created` in Unix seconds, optional
+nullable text `api_version`, optional nullable boolean `livemode` and the `data` object. The event ID differs
+from the ID inside `data.object`.
+
+| Resource | Fields for the next step |
+| --- | --- |
+| `STRIPE_CUSTOMER` | Text `id`, nullable text `email`, `name` and `description`. |
+| `STRIPE_PAYMENT_INTENT` | Text `id`, `status`, `currency` and numeric `amount` and `amount_received`. |
+| Payment details | `customer` may be an ID, object or null. Treat the nullable `client_secret` text as sensitive. |
+| Charge | Text `id` and `currency`, numeric `amount` and `amount_refunded` and boolean `refunded`. |
+| `STRIPE_REFUND` | Text `id` and `currency`, numeric `amount` and nullable text `status`. |
+
+See the [Stripe schemas](https://github.com/code0-tech/centaurus/tree/main/actions/stripe-action/src/data_types)
+for additional resource fields.
+
+## Example flow
+
+Check the status of a test payment intent.
+
+1. Use a test API key and a manual flow. Add **Create payment intent** with `amount` set to `1250` and
+   `currency` to `eur`.
+2. Pass the returned `id` to **Retrieve payment intent** as `paymentIntentId`.
+3. Run once. Check that both IDs match and the amount is 1,250 cents. The intent still needs a payment method
+   before it can succeed.

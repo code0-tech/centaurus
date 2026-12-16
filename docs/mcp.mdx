@@ -1,0 +1,46 @@
+---
+title: MCP
+description: Let a Model Context Protocol client discover and run your flows as tools.
+---
+
+Connect a flow to MCP when you want a client, such as an AI agent, to run it on demand. Each connected flow
+becomes one tool. Disconnecting a flow removes its tool.
+
+## Configuration and credentials
+
+Point the client at the action's Streamable HTTP server. The server listens on `0.0.0.0:8080` by default.
+Use a trusted network or restrict access at a TLS proxy. Any client that can reach the server can list tool
+names and schemas, even when calls require a token.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| Token (`TOKEN`) | No | Choose a secret in the project's MCP configuration. An empty value allows anonymous calls. |
+| `HTTP_SERVER_HOST` | No | IP address to bind on the action host. Defaults to `0.0.0.0`. |
+| `HTTP_SERVER_PORT` | No | Listening port on that host. Defaults to `8080`. |
+
+When a token is set, send `Authorization: Bearer <token>` on tool calls. The action checks the token of the
+project that owns the requested flow.
+
+## Triggers
+
+### Call a flow as a tool
+
+Use `tools/list` to find the flow by title. Its tool name is `flow-<flow_id>` and stays the same if you rename
+the flow. A `tools/call` request starts it directly. There is no separate MCP node to add.
+
+| Trigger input | Effect |
+| --- | --- |
+| `name` | Required text. Use the exact tool name from the list. |
+| `arguments` | Optional object. The flow receives these fields as its input. Defaults to `{}`. |
+
+The client sees the flow's `output_schema` as the tool's `inputSchema`. If no schema is set, the client sees
+`{}`. The tool returns the flow result as structured content with no fixed result schema. A failed execution
+returns a tool error.
+
+## Example flow
+
+Let a client read a daily report without giving it access to other files.
+
+1. Connect a flow called **Read report** to MCP. Leave the input schema empty.
+2. Add [SFTP](./sftp.mdx) **Read File** with **Path** set to `reports/daily.csv`. Return the file content.
+3. Find **Read report** in the client and call its tool with `{}`. Compare the result with `reports/daily.csv`.

@@ -1,0 +1,99 @@
+---
+title: Shopify
+description: Receive order, fulfillment and refund webhooks from a Shopify store.
+---
+
+Choose an order event to follow a purchase, a fulfillment event to follow a shipment or a refund event to
+reconcile a return. This action only receives events.
+
+## Configuration and credentials
+
+Set up webhook subscriptions in Shopify with permission to read the relevant orders, fulfillments or refunds.
+The action needs no Shopify API credentials. Send each topic to a trusted receiver that verifies the Shopify
+signature on the original body and forwards that topic to its REST route. The trigger does not verify Shopify
+signatures or select a topic for you.
+
+## Triggers
+
+Each trigger uses [REST](./rest.mdx) to receive a JSON `POST`. Give each event its own route. In project `demo`,
+a route of `/orders` receives requests at `/demo/orders`.
+
+| Trigger input | Effect |
+| --- | --- |
+| URL (`http_url`) | Required `HTTP_URL`. Enter a unique path starting with `/`. |
+| Authentication type (`http_auth`) | Optional `REST_AUTH_TYPE`. Omit for no REST authentication. |
+| Authentication value (`http_auth_value`) | `REST_AUTH_VALUE` matching your chosen method. Omit without authentication. |
+
+The trigger supplies `http_method` (`POST`), `http_schema` (`application/json`) and a hidden `input_schema`
+setting. The flow receives `REST_ADAPTER_INPUT<T>`. Read the event from `payload` and request details from
+`headers`, `path_params` and `query_params` (maps of text values). Use **Respond** to acknowledge delivery.
+
+### Shopify orders create
+
+`ShopifyOrdersCreateWebhook` receives `orders/create` when a customer places an order. The `payload` type is
+`ShopifyOrdersCreateWebhookPayload`.
+
+### Shopify orders paid
+
+`ShopifyOrdersPaidWebhook` receives `orders/paid` when payment completes. The `payload` type is
+`ShopifyOrdersPaidWebhookPayload`.
+
+### Shopify orders cancelled
+
+`ShopifyOrdersCancelledWebhook` receives `orders/cancelled` when the order is cancelled. The `payload` type is
+`ShopifyOrdersCancelledWebhookPayload`.
+
+### Shopify orders updated
+
+`ShopifyOrdersUpdatedWebhook` receives `orders/updated` for changes to an order. The `payload` type is
+`ShopifyOrdersUpdatedWebhookPayload`.
+
+### Shopify orders fulfilled
+
+`ShopifyOrdersFulfilledWebhook` receives `orders/fulfilled` when the order is fulfilled. The `payload` type is
+`ShopifyOrdersFulfilledWebhookPayload`.
+
+### Shopify fulfillments create
+
+`ShopifyFulfillmentsCreateWebhook` receives `fulfillments/create` for a new fulfillment, including a partial
+shipment. The `payload` type is `ShopifyFulfillmentsCreateWebhookPayload`.
+
+### Shopify fulfillments update
+
+`ShopifyFulfillmentsUpdateWebhook` receives `fulfillments/update` when fulfillment details change. The `payload`
+type is `ShopifyFulfillmentsUpdateWebhookPayload`.
+
+### Shopify refunds create
+
+`ShopifyRefundsCreateWebhook` receives `refunds/create` when a refund is created. The `payload` type is
+`ShopifyRefundsCreateWebhookPayload`.
+
+## Output fields
+
+The five order events share the same order fields. Use `payload.id` for an order event and `payload.order_id`
+for a fulfillment or refund.
+
+| Event | Fields inside `payload` |
+| --- | --- |
+| Order | `id` and `order_number` are numbers. `name`, `created_at` and `updated_at` are text. |
+| Payment | `financial_status`, `currency`, `subtotal_price`, `total_tax` and `total_price` are text. |
+| Order changes | `fulfillment_status`, `cancelled_at` and `cancel_reason` are nullable text. |
+| Order items | `line_items` and `fulfillments` are lists of objects. |
+| Fulfillment | `id` and `order_id` are numbers. `status` is text. `shipment_status` can be null. |
+| Tracking | `tracking_company` is text. `tracking_numbers` and `tracking_urls` are lists of text. |
+| Refund | `id` and `order_id` are numbers, `processed_at` is text and `restock` is boolean. |
+| Refunded items | `refund_line_items`, `order_adjustments` and `transactions` are lists of objects. |
+
+See the
+[Shopify payload definitions](https://github.com/code0-tech/centaurus/tree/main/actions/shopify-action/src/data_types)
+for nested addresses, line items and amounts.
+
+## Example flow
+
+Acknowledge paid orders and check the amount.
+
+1. Choose **Shopify orders paid** with `http_url` set to `/shopify/paid`. Forward verified `orders/paid`
+   deliveries to that route.
+2. Connect **Respond** with status `200`, content type `text/plain` and payload `OK`.
+3. Pay a test order. Check that the sender receives `OK` and the flow input shows the order number in
+   `payload.order_number` and amount in `payload.total_price`.

@@ -1,0 +1,241 @@
+---
+title: HubSpot
+description: Manage CRM records and associations and receive signed webhooks from HubSpot.
+---
+
+Use CRM functions to read and write contacts, companies, deals and notes. Use webhooks for CRM events or form
+submissions. The two paths use different credentials.
+
+## Configuration and credentials
+
+Create a HubSpot private app. Grant read or write scopes for the objects each function uses, including both
+sides of any association. For triggers, deploy REST with HubSpot authentication support and configure the
+sending app's webhook target.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `accessToken` | CRM functions | Private app access token. Supply it on each call. |
+| `clientSecret` | Webhooks | Secret of the sending app. Set it in the trigger's HubSpot webhook credentials. |
+| `requestUrl` | Webhooks | Exact public URL, including query string. Preserve the path and query through any proxy. |
+
+**Create search filter** and **Create association type** need no credentials.
+
+## Triggers
+
+Each trigger uses the [REST](./rest.mdx) action with HubSpot authentication. Choose a separate route for each
+subscription kind. A mixed batch fails validation as a whole.
+
+| Trigger input | Effect |
+| --- | --- |
+| URL (`http_url`) | Required `HTTP_URL`. Enter a unique path such as `/contacts`, without the project slug. |
+| HubSpot webhook credentials (`http_auth_value`) | Required object with `clientSecret` and `requestUrl` as text. |
+
+The trigger sets `http_method` to `POST`, `http_schema` to `application/json`, `http_auth` to `HubSpot` and
+`input_schema` to the event schema. REST checks the original body before the flow starts. It prefers v3
+signatures with a five-minute timestamp window and also accepts v1 and v2.
+
+The flow receives `REST_ADAPTER_INPUT<T>` with the parsed `payload`, signed `raw_body` text and `headers`,
+`path_params` and `query_params` as maps of text values. Use **Respond** within five seconds for CRM
+notifications. Check for repeat deliveries before writing records.
+
+A CRM `payload` is a list of 1–100 events. Each has numeric `objectId` and text `subscriptionType`. Optional
+numbers are `eventId`, `subscriptionId`, `portalId`, `appId`, `occurredAt` and `attemptNumber`. The text fields
+`changeSource`, `changeFlag`, `propertyName` and `propertyValue` depend on the subscription.
+
+### HubSpot contact created
+
+`HubSpotContactCreatedWebhook` receives `contact.creation`. The `payload` type is
+`HUBSPOT_CONTACT_CREATED_WEBHOOK_PAYLOAD`.
+
+### HubSpot contact property changed
+
+`HubSpotContactPropertyChangedWebhook` receives `contact.propertyChange`. Select the property in HubSpot. Each
+event includes `propertyName` and `propertyValue`. The `payload` type is
+`HUBSPOT_CONTACT_PROPERTY_CHANGED_WEBHOOK_PAYLOAD`.
+
+### HubSpot deal created
+
+`HubSpotDealCreatedWebhook` receives `deal.creation`. The `payload` type is
+`HUBSPOT_DEAL_CREATED_WEBHOOK_PAYLOAD`.
+
+### HubSpot deal stage changed
+
+`HubSpotDealStageChangedWebhook` receives `deal.propertyChange` for `dealstage`. Read the new stage from
+`propertyValue`. The `payload` type is `HUBSPOT_DEAL_STAGE_CHANGED_WEBHOOK_PAYLOAD`.
+
+### HubSpot company created
+
+`HubSpotCompanyCreatedWebhook` receives `company.creation`. The `payload` type is
+`HUBSPOT_COMPANY_CREATED_WEBHOOK_PAYLOAD`.
+
+### HubSpot form submitted
+
+`HubSpotFormSubmittedWebhook` receives a single object from a workflow with a form submission trigger and a
+signed **Send a webhook** action. The `payload` type is `HUBSPOT_FORM_SUBMITTED_WEBHOOK_PAYLOAD`.
+
+For a form, choose which fields to send. Optional fields are numeric `portalId`, `objectId` and `submittedAt`,
+text `formId`, `pageUrl` and `pageName`, a `properties` map of nullable strings and a `values` list of text
+`name` and `value` pairs.
+
+## Functions
+
+Use internal property names in each `properties` map. The action sends text, numbers and booleans as strings.
+Explicit inputs such as `email` take precedence over a duplicate property.
+
+### Create contact
+
+`hubspotCreateContact` creates a contact using its email. Returns `HUBSPOT_CONTACT`.
+
+| Input | Value |
+| --- | --- |
+| Access token (`accessToken`) | Required text. Private app token. |
+| `email` | Required text. Contact email. |
+| `properties` | Optional property map. Use internal property names. |
+
+### Update contact
+
+`hubspotUpdateContact` changes selected properties on an existing contact. Returns `HUBSPOT_CONTACT`.
+
+| Input | Value |
+| --- | --- |
+| Access token (`accessToken`) | Required text. Private app token. |
+| Contact id (`contactId`) | Required text. Contact ID. |
+| `properties` | Required property map. Use internal property names. |
+
+### Get contact by email
+
+`hubspotGetContactByEmail` looks up one contact by email. Returns `HUBSPOT_CONTACT`.
+
+| Input | Value |
+| --- | --- |
+| Access token (`accessToken`) | Required text. Private app token. |
+| `email` | Required text. Contact email. |
+
+### Create deal
+
+`hubspotCreateDeal` opens a deal in a pipeline and stage. Use internal IDs for both. Returns `HUBSPOT_DEAL`.
+
+| Input | Value |
+| --- | --- |
+| Access token (`accessToken`) | Required text. Private app token. |
+| `name` | Required text. Record name. |
+| `pipeline` | Required text. Pipeline ID. |
+| `stage` | Required text. Stage ID. |
+| `amount` | Optional text. Deal amount. |
+| `properties` | Optional property map. Use internal property names. |
+
+### Update deal
+
+`hubspotUpdateDeal` updates the specified properties of a deal. Returns `HUBSPOT_DEAL`.
+
+| Input | Value |
+| --- | --- |
+| Access token (`accessToken`) | Required text. Private app token. |
+| Deal id (`dealId`) | Required text. Deal ID. |
+| `properties` | Required property map. Use internal property names. |
+
+### Create company
+
+`hubspotCreateCompany` creates a company by name. Returns `HUBSPOT_COMPANY`.
+
+| Input | Value |
+| --- | --- |
+| Access token (`accessToken`) | Required text. Private app token. |
+| `name` | Required text. Record name. |
+| `properties` | Optional property map. Use internal property names. |
+
+### Add note
+
+`hubspotAddNote` creates the note before linking it. If linking fails, use the note ID from the error to retry
+only the association. Returns `HUBSPOT_NOTE`.
+
+| Input | Value |
+| --- | --- |
+| Access token (`accessToken`) | Required text. Private app token. |
+| Object type (`objectType`) | Required text. For example `contacts`, `deals` or `companies`. |
+| Object id (`objectId`) | Required text. Record to link. |
+| `body` | Required text. Note content. |
+| `properties` | Optional property map. Use internal property names. |
+
+### Associate objects
+
+`hubspotAssociate` links two records and returns true on success. Returns `BOOLEAN`.
+
+| Input | Value |
+| --- | --- |
+| Access token (`accessToken`) | Required text. Private app token. |
+| From object type (`fromObjectType`) | Required text. Source object type. |
+| From id (`fromId`) | Required text. Source ID. |
+| To object type (`toObjectType`) | Required text. Target object type. |
+| To id (`toId`) | Required text. Target ID. |
+| Association type (`associationType`) | Optional `HUBSPOT_ASSOCIATION`. Omit for the default link. |
+
+### Search objects
+
+`hubspotSearchObjects` combines up to six filters with AND and returns one page. Provide at least one filter or
+a query. Returns `HUBSPOT_SEARCH_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| Access token (`accessToken`) | Required text. Private app token. |
+| Object type (`objectType`) | Required text. For example `contacts`, `deals` or `companies`. |
+| `filters` | Required `LIST<HUBSPOT_SEARCH_FILTER>`. Use `[]` for a query alone. |
+| `query` | Optional text. Full-text search. |
+| `properties` | Optional list of text. Property names. Defaults to the standard set. |
+| `limit` | Optional number. 1–200. Defaults to 25. |
+
+### Verify webhook signature
+
+`hubspotVerifyWebhookSignature` rechecks the signature against the unmodified REST input. Missing raw text or a
+mismatch with the parsed payload returns false. Returns `BOOLEAN`.
+
+| Input | Value |
+| --- | --- |
+| Client secret (`clientSecret`) | Required text. Sending app secret. |
+| Webhook input (`input`) | Required `REST_ADAPTER_INPUT<T>`. Pass the complete trigger result. |
+| Request URL (`requestUrl`) | Text. Required for v2 and v3 signatures, optional for v1. |
+
+### Create search filter
+
+`hubspotCreateSearchFilter` builds a filter. Use `EQ`, `NEQ`, `LT`, `LTE`, `GT`, `GTE`, `CONTAINS_TOKEN` or
+`NOT_CONTAINS_TOKEN` for a single value. `HAS_PROPERTY` and `NOT_HAS_PROPERTY` need no value. Returns
+`HUBSPOT_SEARCH_FILTER`.
+
+| Input | Value |
+| --- | --- |
+| Property name (`propertyName`) | Required text. Internal property name. |
+| `operator` | Required `HUBSPOT_SEARCH_OPERATOR`. Comparison to apply. |
+| `value` | Optional text. Single operand or lower bound for `BETWEEN`. |
+| `values` | Optional list of text. Required for `IN` and `NOT_IN`. |
+| High value (`highValue`) | Optional text. Upper bound for `BETWEEN`. |
+
+### Create association type
+
+`hubspotCreateAssociationType` builds a typed association for a particular direction. Returns
+`HUBSPOT_ASSOCIATION`.
+
+| Input | Value |
+| --- | --- |
+| Association type id (`associationTypeId`) | Required number. Type ID for this pair of objects. |
+| Category (`associationCategory`) | Optional text. `HUBSPOT_DEFINED` (default), `USER_DEFINED` or `INTEGRATOR_DEFINED`. |
+
+## Output fields
+
+Each contact, deal, company or note has a text `id` and a `properties` map of text or null values. Text
+timestamps `createdAt` and `updatedAt` and the boolean `archived` can be null. A `HUBSPOT_SEARCH_RESULT`
+contains numeric `total` and a `results` list of records.
+
+A `HUBSPOT_SEARCH_FILTER` carries text `propertyName` and `operator` plus the applicable text operands `value`
+and `highValue` or a list of text `values`. A `HUBSPOT_ASSOCIATION` contains numeric `associationTypeId` and
+text `associationCategory`.
+
+## Example flow
+
+Find an existing contact and add a note.
+
+1. Start a manual flow with **Get contact by email**. Use your private app token and the email of a test
+   contact, for example `ada@example.com`.
+2. Connect **Add note** with the same token. Set `objectType` to `contacts`, `objectId` to the returned `id` and
+   `body` to `Requested a demo`.
+3. Run once and open the contact in HubSpot. Check for the new note and its returned `id` before repeating the
+   flow.

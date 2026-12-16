@@ -1,0 +1,75 @@
+---
+title: SMTP
+description: Send plain text or HTML email with optional file attachments.
+---
+
+Use your own mail server to send notifications or deliver files from a flow. Start the flow manually or with
+another action. SMTP only sends mail.
+
+## Configuration and credentials
+
+Ask your mail provider for SMTP access and permission to send from the chosen address. Enter these text values
+in the project's SMTP configuration.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `host` | Yes | SMTP server, for example `smtp.example.com`. |
+| `port` | No | Defaults to `587`. Use the port your provider specifies. |
+| `secure` | No | `true` for implicit TLS, usually on port 465. The default `false` allows STARTTLS. |
+| `username` | For login | SMTP username. Leave both login fields empty for an unauthenticated relay. |
+| `password` | For login | SMTP password or app password from the provider. |
+| `from_address` | If `From` is empty | Default sender, for example `reports@example.com`. |
+
+If neither sender is set, the action returns `MISSING_SMTP_SENDER`.
+
+## Functions
+
+### Send email
+
+`sendEmail` sends a message with an optional reply address. Returns `SMTP_SEND_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| To (`Recipients`) | Required text. Comma-separated addresses. |
+| `Subject` | Required text. Subject line. |
+| Text body (`Text`) | Required text. Plain text body. |
+| HTML body (`Html`) | Optional text. Sent alongside the plain text. |
+| `From` | Optional text. Overrides `from_address`. |
+| CC (`CarbonCopy`) | Optional text. Comma-separated copy recipients. |
+| `Bcc` | Optional text. Comma-separated hidden recipients. |
+| Reply-To (`ReplyTo`) | Optional text. Address for replies. |
+
+### Send email with attachments
+
+`sendEmailWithAttachments` sends files alongside the message. Pass each file with `fileName`, `contentType`,
+`value` and its encoding in `valueType`. Returns `SMTP_SEND_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| To (`Recipients`) | Required text. Comma-separated addresses. |
+| `Subject` | Required text. Subject line. |
+| Text body (`Text`) | Required text. Plain text body. |
+| `Attachments` | Required `FILE<string>[]`. Use a list of file values, for example from S3. |
+| HTML body (`Html`) | Optional text. Sent alongside the plain text. |
+| `From` | Optional text. Overrides `from_address`. |
+| CC (`CarbonCopy`) | Optional text. Comma-separated copy recipients. |
+| `Bcc` | Optional text. Comma-separated hidden recipients. |
+
+## Output fields
+
+Both functions return `SMTP_SEND_RESULT`. Server acceptance does not guarantee delivery to the inbox.
+
+| Field | Value |
+| --- | --- |
+| `messageId` and `response` | Text message identifier and SMTP server reply. Either can be empty. |
+| `accepted` and `rejected` | Lists of email addresses the server accepted or rejected. Either can be empty. |
+| `from` and `to` | Envelope sender as text and recipients as a list of text addresses. |
+
+## Example flow
+
+Send a report to a test mailbox.
+
+1. Start a manual flow with [S3](./s3.mdx) **Download file**. Set `Key` to `reports/daily.csv` in your bucket.
+2. Connect **Send email with attachments**. Put the result's `File` in a one-item `Attachments` list. Use your
+   test address for `Recipients`, `Daily report` for `Subject` and `See attached CSV.` for `Text`.
+3. Run once. Check `accepted` and `rejected`, then open `daily.csv` in the test mailbox.

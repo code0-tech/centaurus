@@ -5,6 +5,26 @@
   "pages": [
     "index",
     "action-guidelines",
-    "sftp"
+    "ai",
+    "airtable",
+    "cron",
+    "discord",
+    "github",
+    "gls",
+    "google-sheets",
+    "hubspot",
+    "mcp",
+    "notion",
+    "rest",
+    "s3",
+    "sftp",
+    "shopify",
+    "shopware",
+    "slack",
+    "smtp",
+    "stripe",
+    "telegram",
+    "twilio",
+    "woocommerce"
   ]
 }

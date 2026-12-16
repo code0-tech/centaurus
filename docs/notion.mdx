@@ -1,0 +1,142 @@
+---
+title: Notion
+description: Create, read and search pages, replace their content and watch a database for changes.
+---
+
+Use Notion to keep a database in sync with a flow or fetch a page as Markdown. When you select a database, it
+must have exactly one data source.
+
+## Configuration and credentials
+
+Create an internal Notion integration and share each target page or database with it through **Add
+connections**. Grant read access for searches, lookups and triggers, insert access for creation and update
+access for edits or archiving.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `integrationToken` | Yes | Supply the integration secret as text on every function and trigger. |
+| `NOTION_POLL_INTERVAL_MS` | No | Default interval on the action host in milliseconds. Defaults to `60000`. |
+
+There is no shared Notion account in project settings. An empty token fails with `NOTION_MISSING_TOKEN`.
+
+## Triggers
+
+The first successful poll establishes a baseline. Polling can miss intermediate changes and never reports
+deletions. A restart or reconnect loses the baseline. A retried delivery can run twice, so check for duplicates
+before writing.
+
+### Notion database item created
+
+`NotionDatabaseItemCreated` reports newly seen pages created since the activation minute. Moving an older page
+into the database does not count. The flow receives `NOTION_PAGE`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Notion integration token (`integrationToken`) | Required text. Secret for the shared content. |
+| Database ID (`databaseId`) | Required text. ID of the database to watch. |
+| Poll interval (seconds) (`pollIntervalSeconds`) | Optional number. Minimum 10. Defaults to the host interval. |
+
+### Notion database item updated
+
+`NotionDatabaseItemUpdated` reports a later `last_edited_time`. A newly seen page can qualify if it was already
+edited. The flow receives `NOTION_PAGE`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Notion integration token (`integrationToken`) | Required text. Secret for the shared content. |
+| Database ID (`databaseId`) | Required text. ID of the database to watch. |
+| Poll interval (seconds) (`pollIntervalSeconds`) | Optional number. Minimum 10. Defaults to the host interval. |
+
+### Notion page property changed
+
+`NotionPagePropertyChanged` compares one property with its previous value, including clears. The first
+observation sets a baseline. Other edits are ignored. The flow receives `NOTION_PAGE`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Notion integration token (`integrationToken`) | Required text. Secret for the shared content. |
+| Database ID (`databaseId`) | Required text. ID of the database to watch. |
+| Property name (`propertyName`) | Required text. Exact, case-sensitive name. |
+| Poll interval (seconds) (`pollIntervalSeconds`) | Optional number. Minimum 10. Defaults to the host interval. |
+
+## Functions
+
+### Create Notion page
+
+`notionCreatePage` creates an entry under a database or a subpage under a page. Returns `NOTION_PAGE`.
+
+| Input | Value |
+| --- | --- |
+| Notion integration token (`integrationToken`) | Required text. Secret for the shared content. |
+| Parent ID (`parentId`) | Required text. Database or parent page ID. |
+| `title` | Required text. Page title. |
+| Content (`markdown`) | Optional text. Notion-flavored Markdown. |
+
+### Update Notion page
+
+`notionUpdatePage` changes the title or replaces the entire body. An empty value leaves that part unchanged. A
+replacement that would delete child pages or databases fails. Returns `NOTION_PAGE`.
+
+| Input | Value |
+| --- | --- |
+| Notion integration token (`integrationToken`) | Required text. Secret for the shared content. |
+| Page ID (`pageId`) | Required text. Target page ID. |
+| `title` | Optional text. Page title. |
+| Content (`markdown`) | Optional text. Notion-flavored Markdown. |
+
+### Get Notion page
+
+`notionGetPage` reads properties and the page body as Notion-flavored Markdown. Returns `NOTION_PAGE`.
+
+| Input | Value |
+| --- | --- |
+| Notion integration token (`integrationToken`) | Required text. Secret for the shared content. |
+| Page ID (`pageId`) | Required text. Target page ID. |
+
+### Archive Notion page
+
+`notionArchivePage` moves the page to the trash and returns its confirmed `in_trash` value. Returns `boolean`.
+
+| Input | Value |
+| --- | --- |
+| Notion integration token (`integrationToken`) | Required text. Secret for the shared content. |
+| Page ID (`pageId`) | Required text. Target page ID. |
+
+### Search Notion
+
+`notionSearch` searches titles and collects all result pages. An empty query lists everything the integration
+can see. Returns `NOTION_SEARCH_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| Notion integration token (`integrationToken`) | Required text. Secret for the shared content. |
+| Search text (`query`) | Required text. Title search text. |
+
+## Output fields
+
+`NOTION_PAGE` contains the current page. Times use `DATE` values in UTC microseconds since the Unix epoch.
+
+| Field | Value |
+| --- | --- |
+| `object`, `id`, `url`, `public_url` | Text page marker, ID and links. The public link can be null. |
+| `parent`, `properties` | Parent object and an object keyed by property name. |
+| `created_time`, `last_edited_time` | Creation and last edit dates. |
+| `created_by`, `last_edited_by` | User objects with text `id` and `object`. |
+| `in_trash`, `archived`, `is_archived`, `is_locked` | Booleans. Only `in_trash` is always present. |
+| `icon`, `cover` | Nullable objects. |
+| `markdown` | Text on reads and content updates. Absent on triggers. |
+
+`NOTION_SEARCH_RESULT` has `object` (`list`), `type` (`page_or_data_source`), a `page_or_data_source` object and
+a `results` list. Inspect each item’s `object` before reading page fields. Data sources have a text `id` and a
+`properties` object. After pagination, `has_more` is false and `next_cursor` is null. An optional
+`request_status` object can flag an incomplete result.
+
+## Example flow
+
+Read a task’s instructions when its status changes.
+
+1. Choose **Notion page property changed** with your integration token, the database ID and `Status` as
+   `propertyName`.
+2. Connect **Get Notion page** using the same token. Map the trigger’s `id` to `pageId`.
+3. Wait for the first poll, then edit `Status` on an existing task. Check the returned `markdown` against the
+   page body.

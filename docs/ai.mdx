@@ -1,0 +1,259 @@
+---
+title: AI
+description: Build an agent, extract structured fields from text or serve a flow to a chat client.
+---
+
+Choose a model node first. Pass its output to **Create agent** for a chat response or **Read information from
+text** for typed fields. To let a client start the flow, add **OpenAI endpoint**.
+
+## Configuration and credentials
+
+The action has no project-wide model credential. Get a key with access to the chosen model from its provider and
+use a secret reference on the model node. Only send content the provider is allowed to process.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| Model `api_key` | By provider | Provider key. Ollama uses no key. LiteLLM accepts a key when its server requires one. |
+| Endpoint `api_key` | No | Choose a separate key for callers. Without it anyone who can reach the route can run the flow. |
+| `AI_OPENAI_PORT` | No | Port on the action host. Falls back to `PORT` and then `8080`. The listener binds to `0.0.0.0`. |
+
+For a protected endpoint, clients send the key in `Authorization: Bearer <key>` or the `api-key` header.
+Restrict network access and use TLS when exposing this server.
+
+## Triggers
+
+### OpenAI endpoint
+
+`ai::openai::server` serves the route under the project slug. For `demo` and `/v1`, use `/demo/v1/models` to
+list models and `POST /demo/v1/chat/completions` to run the flow. Send a nonempty `messages` list and at most 10
+MiB of JSON. A model listing starts no flow. The flow receives `AI_CHAT_REQUEST & { prompt: TEXT }`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Path (`route`) | Required text. Unique project path such as `/v1`. |
+| `model` | Required text. Name the client selects. |
+| API key (`api_key`) | Optional text. Omit to allow anonymous requests. |
+
+`prompt` is the text of the latest user message, or empty if there is none. `messages` is a list of objects with
+a text `role` and optional `content` (text, parts or null), `name`, `tool_calls` and `tool_call_id`. The request
+can include a text `model` and a `tools` list. To pass the full history to the agent, use the request as
+`conversation` and an empty `prompt` to avoid repeating the last question.
+
+## Functions
+
+### Create agent
+
+`ai::agent::create` runs the agent with the supplied model, tools and rules. If the requested type cannot be
+produced, the call fails. Returns `AI_CHAT_RESPONSE & { structured_response: T }`.
+
+| Input | Value |
+| --- | --- |
+| `name` | Required text. Choose a unique name. |
+| `model` | Required transform from a model node. |
+| `prompt` | Required text. Text to process. |
+| `instructions` | Optional text. Guidance for the model. |
+| `tools` | Optional list of flow tools, skills or `AI_MCP_SERVER` objects. |
+| Answer type (`answer_type`) | Optional object type. Omit for a plain text answer. |
+| `conversation` | Optional `AI_CHAT_REQUEST`. Prior chat messages. |
+| `rules` | Optional list of agent state transforms in execution order. |
+
+### Skills
+
+`ai::tool::skills` builds a tool that takes a title and returns the matching Markdown as text. Titles come from
+front matter, a heading or the first text line. Repeated titles get numbers. Returns `((title: TEXT) => TEXT)`.
+
+| Input | Value |
+| --- | --- |
+| `skills` | Required list of text. Markdown documents. |
+
+### Read information from text
+
+`ai::extract::information` fills an object of the requested type. The fields are directly on the result. Make
+fields optional when the source might omit them. Returns `T`.
+
+| Input | Value |
+| --- | --- |
+| `prompt` | Required text. Text to process. |
+| Answer type (`answer_type`) | Required `T`. An object type with fields. |
+| `model` | Required transform from a model node. |
+| `instructions` | Optional text. Guidance for the model. |
+| `conversation` | Optional `AI_CHAT_REQUEST`. Prior chat messages. |
+
+### MCP server
+
+`ai::mcp::server` makes the tools of a remote [MCP](./mcp.mdx) server available to the agent. Give each server a
+distinct name. Returns `AI_MCP_SERVER`.
+
+| Input | Value |
+| --- | --- |
+| `name` | Required text. Choose a unique name. |
+| `address` | Required text. HTTP or HTTPS server URL. |
+| Access token (`access_token`) | Optional text. Bearer token for the MCP server. |
+| Extra headers (`headers`) | Optional map of text values. Can override `Authorization`. |
+| Allowed tools (`allowed_tools`) | Optional list of text. Omit or leave empty for all tools. |
+
+### Ask a person first
+
+`ai::middleware::human_in_the_loop` holds calls to named tools for approval. Review the arguments and reply with
+`APPROVE <code>` in the same conversation to authorize that request. Returns
+`TRANSFORM<AI_AGENT_STATE, AI_STATE_UPDATE>`.
+
+| Input | Value |
+| --- | --- |
+| `tools` | Required list of text. Exact tool names as seen by the agent. |
+
+### Format for Open WebUI
+
+`ai::openai::openwebui_formatting` formats the agent’s intermediate steps as collapsible sections in Open WebUI.
+Returns `AI_CHAT_RESPONSE`.
+
+| Input | Value |
+| --- | --- |
+| `response` | Required `AI_CHAT_RESPONSE`. The agent’s chat response. |
+
+### Respond to the OpenAI request
+
+`ai::openai::respond` sends the response to the waiting client and passes it on. Without this node, the flow
+must finish with a valid chat response or the client receives HTTP 502. Returns `AI_CHAT_RESPONSE`.
+
+| Input | Value |
+| --- | --- |
+| `response` | Required `AI_CHAT_RESPONSE`. The agent’s chat response. |
+
+### Anthropic model
+
+`ai::model::anthropic` configures a Claude model with optional provider web search. Returns
+`TRANSFORM<AI_MODEL_REQUEST, AI_MODEL_RESPONSE>`.
+
+| Input | Value |
+| --- | --- |
+| `model` | Required text. Provider model identifier. |
+| API key (`api_key`) | Required text. Credential for this model provider. |
+| Creativity (`temperature`) | Optional number. Omit for the model default. |
+| Maximum answer length (`max_answer_length`) | Optional number. Token limit per answer. |
+| Web search (`web_search`) | Optional boolean. Off by default. |
+
+### Groq model
+
+`ai::model::groq` selects a model hosted by Groq. Choose one that supports tools if your agent uses them.
+Returns `TRANSFORM<AI_MODEL_REQUEST, AI_MODEL_RESPONSE>`.
+
+| Input | Value |
+| --- | --- |
+| `model` | Required text. Provider model identifier. |
+| API key (`api_key`) | Required text. Credential for this model provider. |
+| Creativity (`temperature`) | Optional number. Omit for the model default. |
+| Maximum answer length (`max_answer_length`) | Optional number. Token limit per answer. |
+
+### LiteLLM model
+
+`ai::model::litellm` connects to a LiteLLM proxy or another OpenAI-compatible server. Returns
+`TRANSFORM<AI_MODEL_REQUEST, AI_MODEL_RESPONSE>`.
+
+| Input | Value |
+| --- | --- |
+| `model` | Required text. Provider model identifier. |
+| Server address (`server_url`) | Required text. Include the version path, such as `/v1`. |
+| API key (`api_key`) | Optional text. Omit if the server accepts anonymous calls. |
+| Creativity (`temperature`) | Optional number. Omit for the model default. |
+| Maximum answer length (`max_answer_length`) | Optional number. Token limit per answer. |
+| Enforce the answer type (`enforce_answer_type`) | Optional boolean. Use server-side schema enforcement. Defaults to false. |
+
+### Mistral model
+
+`ai::model::mistral` selects a Mistral model. It uses a tool call for structured answers. Returns
+`TRANSFORM<AI_MODEL_REQUEST, AI_MODEL_RESPONSE>`.
+
+| Input | Value |
+| --- | --- |
+| `model` | Required text. Provider model identifier. |
+| API key (`api_key`) | Required text. Credential for this model provider. |
+| Creativity (`temperature`) | Optional number. Omit for the model default. |
+| Maximum answer length (`max_answer_length`) | Optional number. Token limit per answer. |
+
+### Ollama model
+
+`ai::model::ollama` uses a model already installed on your Ollama host. Returns
+`TRANSFORM<AI_MODEL_REQUEST, AI_MODEL_RESPONSE>`.
+
+| Input | Value |
+| --- | --- |
+| `model` | Required text. Provider model identifier. |
+| Server address (`server_url`) | Optional text. Defaults to `http://127.0.0.1:11434`. |
+| Creativity (`temperature`) | Optional number. Omit for the model default. |
+| Maximum conversation length (`max_conversation_length`) | Optional number. Positive token budget. |
+
+### OpenAI model
+
+`ai::model::openai` uses OpenAI or a compatible service at a custom base URL. Returns
+`TRANSFORM<AI_MODEL_REQUEST, AI_MODEL_RESPONSE>`.
+
+| Input | Value |
+| --- | --- |
+| `model` | Required text. Provider model identifier. |
+| API key (`api_key`) | Required text. Credential for this model provider. |
+| Server address (`server_url`) | Optional text. Defaults to OpenAI. |
+| Creativity (`temperature`) | Optional number. Omit for the model default. |
+| Maximum answer length (`max_answer_length`) | Optional number. Token limit per answer. |
+
+### OpenRouter model
+
+`ai::model::openrouter` selects a model by provider and model name, with optional web search. Returns
+`TRANSFORM<AI_MODEL_REQUEST, AI_MODEL_RESPONSE>`.
+
+| Input | Value |
+| --- | --- |
+| `model` | Required text. Provider model identifier. |
+| API key (`api_key`) | Required text. Credential for this model provider. |
+| Creativity (`temperature`) | Optional number. Omit for the model default. |
+| Maximum answer length (`max_answer_length`) | Optional number. Token limit per answer. |
+| Web search (`web_search`) | Optional boolean. Off by default. |
+
+### Shorten long conversations
+
+`ai::middleware::trim_messages` drops whole messages to fit an estimated token budget. It does not summarize
+them. Returns `TRANSFORM<AI_AGENT_STATE, AI_STATE_UPDATE>`.
+
+| Input | Value |
+| --- | --- |
+| Maximum conversation length (`max_conversation_length`) | Required number. Positive token budget. |
+| Which messages to keep (`keep`) | Optional text. `newest` (default) or `oldest`. |
+| Keep the instructions (`keep_instructions`) | Optional boolean. Defaults to true. |
+
+## Output fields
+
+### Chat responses
+
+`AI_CHAT_RESPONSE` has text `id`, `object`, `model` and `response`, numeric `created`, optional text `reasoning`
+and a `choices` list. Read `response` for plain text. When you requested a type from **Create agent**, read its
+fields under `structured_response`.
+
+| Field | Value |
+| --- | --- |
+| `choices` | Each choice has a numeric `index`, a `message` object and text `finish_reason`. |
+| `usage` | Optional object with numeric `prompt_tokens`, `completion_tokens` and `total_tokens`. |
+| `steps` | Optional list with text `name`, optional `args` object and optional text `result` or `error`. |
+| `awaiting_approval` | Optional list of requests with text `name`, optional `args` object and optional text `code`. |
+
+### Models, tools and rules
+
+A model node returns a transform. Its `AI_MODEL_REQUEST` contains lists of `messages` and `tools`, with optional
+`stop` strings, `tool_choice` text and `response_format` object. Its `AI_MODEL_RESPONSE` contains a `message`
+object with a text `role` and `content` blocks.
+
+The MCP builder supplies text `name`, `url` and `transport` (`http` or `sse`), optional `headers` and an
+optional `allowed_tools` list. Keep the headers private.
+
+A rule receives `AI_AGENT_STATE` with `messages`, text `agent_name` and `hook`, plus optional `context` and
+`structured_response` objects. Its `AI_STATE_UPDATE` can change the message list, `structured_response` or
+`jump_to` (`end`, `model` or `tools`).
+
+## Example flow
+
+Extract a reference from a support message.
+
+1. Start a manual flow with **Ollama model**. Enter the name of a tool-capable model already installed on your
+   Ollama server and set `server_url` to the address reachable from the action.
+2. Connect its output to **Read information from text** as `model`. Set `prompt` to `Please check order A-104.`
+   and `answer_type` to an object with one text field, `orderId`.
+3. Run the flow and inspect `orderId` on the result. For this message, expect `A-104`.

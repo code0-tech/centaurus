@@ -1,0 +1,766 @@
+---
+title: GitHub
+description: Manage repositories, issues, pull requests, releases and workflows, or receive GitHub webhooks.
+---
+
+Use GitHub to connect repository activity to a flow. For example, look up an issue before labeling it or start a
+flow when someone opens a pull request.
+
+## Configuration and credentials
+
+Create a fine-grained token with access to the target repositories. Give it read or write permission for the
+features you use, such as Contents, Issues, Pull requests or Actions. For checks, use credentials with Checks
+write access.
+
+| Project setting | Required | Value |
+| --- | --- | --- |
+| `github_token` | Yes | Token used for outbound GitHub API calls. |
+| `github_api_url` | Yes | Trusted REST API base URL. Defaults to `https://api.github.com`. |
+
+For webhooks, configure a JSON subscription in GitHub. Verify its signature with your webhook secret in a
+trusted receiver before forwarding the event to REST. The API token does not authenticate incoming requests.
+Route the event and action to the right path, since the triggers do not filter deliveries for you.
+
+## Triggers
+
+Each trigger uses [REST](./rest.mdx) to receive a JSON `POST`. Give each event its own route. In project `demo`,
+a route of `/orders` receives requests at `/demo/orders`.
+
+| Trigger input | Effect |
+| --- | --- |
+| URL (`http_url`) | Required `HTTP_URL`. Enter a unique path starting with `/`. |
+| Authentication type (`http_auth`) | Optional `REST_AUTH_TYPE`. Omit for no REST authentication. |
+| Authentication value (`http_auth_value`) | `REST_AUTH_VALUE` matching your chosen method. Omit without authentication. |
+
+The trigger supplies `http_method` (`POST`), `http_schema` (`application/json`) and a hidden `input_schema`
+setting. The flow receives `REST_ADAPTER_INPUT<T>`. Read the event from `payload` and request details from
+`headers`, `path_params` and `query_params` (maps of text values). Use **Respond** to acknowledge delivery.
+
+The payload includes a `repository` object and a `sender` user object, which can be absent on a push.
+Organization, installation and enterprise objects depend on the repository.
+
+| Delivery | Other fields inside `payload` |
+| --- | --- |
+| Push | Text `ref`, `before`, `after` and `compare`, booleans `created`, `deleted` and `forced`, a `commits` list and `pusher` object. |
+| Issue | Text `action` and an `issue` object with numeric `number` and text `title`. |
+| Pull request | Text `action`, numeric `number` and a `pull_request` object with text `title`, `head` and `base` objects. |
+
+### GitHub repository push
+
+`GitHubRepositoryPushWebhook` receives a `push` for a branch or tag. The `payload` type is
+`GitHubPushWebhookPayload`.
+
+### GitHub pull request opened
+
+`GitHubPullRequestOpenedWebhook` receives `pull_request` with `action` set to `opened`. The `payload` type is
+`GitHubPullRequestOpenedWebhookPayload`.
+
+### GitHub pull request closed
+
+`GitHubPullRequestClosedWebhook` receives `pull_request` with `action` set to `closed`. Inspect
+`pull_request.merged` to distinguish merges. The `payload` type is `GitHubPullRequestClosedWebhookPayload`.
+
+### GitHub issue opened
+
+`GitHubIssueOpenedWebhook` receives `issues` with `action` set to `opened`. The `payload` type is
+`GitHubIssueOpenedWebhookPayload`.
+
+### GitHub issue closed
+
+`GitHubIssueClosedWebhook` receives `issues` with `action` set to `closed`. The `payload` type is
+`GitHubIssueClosedWebhookPayload`.
+
+## Functions
+
+Every function takes these two inputs first. The tables below list the remaining inputs in order.
+
+| Input | Value |
+| --- | --- |
+| `owner` | Required text. Organization or user login, such as `acme`. |
+| `repository` | Required text. Repository name alone, such as `shop`. |
+
+List calls return one page. Where available, increase `page` to request the next one. References accept a value
+or an object from an earlier node. Use a login or `{ login }` for a user, a name or `{ name }` for a label and a
+number or `{ number }` for a milestone.
+
+### Repositories and branches
+
+#### Get repository
+
+`getRepository` reads the repository, including its default branch and visibility. Returns `GITHUB_REPOSITORY`.
+
+#### Get repository branches
+
+`getRepositoryBranches` lists branches with the commit at each tip. Returns
+`GITHUB_REPOSITORY_BRANCH_SUMMARY[]`.
+
+| Input | Value |
+| --- | --- |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Get branch
+
+`getBranch` reads one branch and its protection details. Returns `GITHUB_REPOSITORY_BRANCH`.
+
+| Input | Value |
+| --- | --- |
+| `branch` | Required text. Branch name. |
+
+#### Get commits
+
+`getCommits` lists commits starting at a branch or commit. Returns `GITHUB_COMMIT[]`.
+
+| Input | Value |
+| --- | --- |
+| SHA or branch (`sha`) | Optional text. Omit for the default branch. |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Get commit
+
+`getCommit` reads one commit and its changes. Returns `GITHUB_COMMIT`.
+
+| Input | Value |
+| --- | --- |
+| `ref` | Required text. Branch, tag or commit SHA. |
+
+#### Create branch
+
+`createBranch` points a new branch at an existing commit. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| `branch` | Required text. Branch name. |
+| `sha` | Required text. Commit SHA. |
+
+#### Delete branch
+
+`deleteBranch` removes the named branch. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| `branch` | Required text. Branch name. |
+
+### Releases
+
+#### Get releases
+
+`getReleases` lists releases, including any drafts visible to your account. Returns `GITHUB_RELEASE[]`.
+
+| Input | Value |
+| --- | --- |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Get release
+
+`getRelease` reads a release by numeric ID. Returns `GITHUB_RELEASE`.
+
+| Input | Value |
+| --- | --- |
+| Release ID (`releaseId`) | Required number. Release ID. |
+
+#### Create release
+
+`createRelease` publishes a release for a tag or saves it as a draft. Returns `GITHUB_RELEASE`.
+
+| Input | Value |
+| --- | --- |
+| Tag (`tagName`) | Required text. Git tag. |
+| `name` | Optional text. |
+| `body` | Optional text. |
+| Target (`targetCommitish`) | Optional text. Branch or commit for a new tag. |
+| `draft` | Optional boolean. Save as a draft. |
+| Pre-release (`prerelease`) | Optional boolean. Mark as a prerelease. |
+| Generate release notes (`generateReleaseNotes`) | Optional boolean. Ask GitHub to generate the notes. |
+| Discussion category (`discussionCategoryName`) | Optional text. Category for the discussion. |
+| Mark as latest (`makeLatest`) | Optional `true`, `false`, `legacy`. |
+
+#### Update release
+
+`updateRelease` changes only the supplied release fields. Returns `GITHUB_RELEASE`.
+
+| Input | Value |
+| --- | --- |
+| Release ID (`releaseId`) | Required number. Release ID. |
+| Tag (`tagName`) | Optional text. Git tag. |
+| `name` | Optional text. |
+| `body` | Optional text. |
+| Target (`targetCommitish`) | Optional text. Branch or commit for a new tag. |
+| `draft` | Optional boolean. Save as a draft. |
+| Pre-release (`prerelease`) | Optional boolean. Mark as a prerelease. |
+| Discussion category (`discussionCategoryName`) | Optional text. Category for the discussion. |
+| Mark as latest (`makeLatest`) | Optional `true`, `false`, `legacy`. |
+
+#### Delete release
+
+`deleteRelease` deletes the release by ID. The action does not delete its Git tag. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| Release ID (`releaseId`) | Required number. Release ID. |
+
+### Commit statuses and checks
+
+Set `conclusion` to `success`, `failure`, `neutral`, `cancelled`, `skipped`, `timed_out` or `action_required`.
+
+#### Create commit status
+
+`createCommitStatus` posts a status for a commit and context. Returns `GITHUB_COMMIT_STATUS`.
+
+| Input | Value |
+| --- | --- |
+| `sha` | Required text. Commit SHA. |
+| `state` | Required `error`, `failure`, `pending`, `success`. |
+| `description` | Optional text. |
+| Target URL (`targetUrl`) | Optional text. Link to the status details. |
+| Context (`statusContext`) | Optional text. Name of the status check. |
+
+#### Get commit statuses
+
+`getCommitStatuses` reads the statuses reported for a reference. Returns `GITHUB_COMMIT_STATUS[]`.
+
+| Input | Value |
+| --- | --- |
+| `ref` | Required text. Branch, tag or commit SHA. |
+
+#### Create check run
+
+`createCheckRun` starts a named check on a commit. Supply both summary fields when including output. Returns
+`GITHUB_CHECK_RUN`.
+
+| Input | Value |
+| --- | --- |
+| `name` | Required text. |
+| Commit SHA (`headSha`) | Required text. Commit SHA to check. |
+| `status` | Optional `queued`, `in_progress`, `completed`. |
+| `conclusion` | Optional text. See the supported conclusions above. |
+| Details URL (`detailsUrl`) | Optional text. Link to the results. |
+| External ID (`externalId`) | Optional text. ID in your own system. |
+| Started at (`startedAt`) | Optional text. ISO timestamp. |
+| Completed at (`completedAt`) | Optional text. ISO timestamp. |
+| Summary title (`summaryTitle`) | Optional text. Title for the check output. |
+| Summary (`summaryText`) | Optional text. Summary of the result. |
+
+#### Update check run
+
+`updateCheckRun` updates an existing check, for example to mark it completed with a conclusion. Returns
+`GITHUB_CHECK_RUN`.
+
+| Input | Value |
+| --- | --- |
+| Check run ID (`checkRunId`) | Required number. ID returned by the check. |
+| `name` | Optional text. |
+| `status` | Optional `queued`, `in_progress`, `completed`. |
+| `conclusion` | Optional text. See the supported conclusions above. |
+| Details URL (`detailsUrl`) | Optional text. Link to the results. |
+| External ID (`externalId`) | Optional text. ID in your own system. |
+| Started at (`startedAt`) | Optional text. ISO timestamp. |
+| Completed at (`completedAt`) | Optional text. ISO timestamp. |
+| Summary title (`summaryTitle`) | Optional text. Title for the check output. |
+| Summary (`summaryText`) | Optional text. Summary of the result. |
+
+### Workflows
+
+#### Get workflows
+
+`getWorkflows` lists workflows defined in the repository. Returns `GITHUB_WORKFLOW[]`.
+
+| Input | Value |
+| --- | --- |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Get workflow runs
+
+`getWorkflowRuns` lists runs for one workflow or all workflows. Returns `GITHUB_WORKFLOW_RUN[]`.
+
+| Input | Value |
+| --- | --- |
+| Workflow ID or file name (`workflowId`) | Optional text. ID or file name. Omit for all. |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Dispatch workflow
+
+`dispatchWorkflow` starts a workflow that accepts `workflow_dispatch`. Use **Get workflow runs** to look up its
+status. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| Workflow ID or file name (`workflowId`) | Required text. Workflow ID as text or file name. |
+| Branch or tag (`ref`) | Required text. Branch or tag. |
+| `inputs` | Optional `GITHUB_WORKFLOW_INPUTS`. Map of declared input names to values. |
+
+#### Rerun workflow run
+
+`rerunWorkflowRun` requests another attempt for a run. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| Run ID (`runId`) | Required number. Workflow run ID. |
+
+#### Cancel workflow run
+
+`cancelWorkflowRun` requests cancellation of a run. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| Run ID (`runId`) | Required number. Workflow run ID. |
+
+### Issues and assignees
+
+#### Get issue
+
+`getIssue` reads an issue by its repository number. Returns `GITHUB_ISSUE`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+
+#### Get issues
+
+`getIssues` lists issues. It removes pull requests after fetching a page, so even a short or empty page can have
+a following page. Returns `GITHUB_ISSUE[]`.
+
+| Input | Value |
+| --- | --- |
+| `state` | Optional `open`, `closed`, `all`. Defaults to `open`. |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Create issue
+
+`createIssue` opens an issue and returns its repository number in `number`. Returns `GITHUB_ISSUE`.
+
+| Input | Value |
+| --- | --- |
+| `title` | Required text. |
+| `body` | Optional text. |
+| `assignees` | Optional `GITHUB_USER_REFERENCE[]`. User logins or objects. |
+| `labels` | Optional `GITHUB_LABEL_REFERENCE[]`. Label names or objects. |
+| `milestone` | Optional `GITHUB_MILESTONE_REFERENCE`. Number or milestone object. |
+| Issue type (`issueType`) | Optional text. Issue type name. |
+
+#### Update issue
+
+`updateIssue` changes the supplied fields. Lists of assignees and labels replace the current lists. Returns
+`GITHUB_ISSUE`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| `title` | Optional text. |
+| `body` | Optional text. |
+| `state` | Optional `open`, `closed`. |
+| State reason (`stateReason`) | Optional `completed`, `not_planned`, `duplicate`, `reopened`. |
+| `assignees` | Optional `GITHUB_USER_REFERENCE[]`. User logins or objects. |
+| `labels` | Optional `GITHUB_LABEL_REFERENCE[]`. Label names or objects. |
+| `milestone` | Optional `GITHUB_MILESTONE_REFERENCE`. Number or milestone object. |
+| Issue type (`issueType`) | Optional text. Issue type name. |
+
+#### Close issue
+
+`closeIssue` sets the issue state to `closed`. Returns `GITHUB_ISSUE`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+
+#### Reopen issue
+
+`reopenIssue` sets the issue state to `open`. Returns `GITHUB_ISSUE`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+
+#### Add assignee to issue
+
+`addAssigneeToIssue` assigns one user without removing current assignees. Returns `GITHUB_ISSUE`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| `assignee` | Required `GITHUB_USER_REFERENCE`. |
+
+#### Add assignees to issue
+
+`addAssigneesToIssue` assigns several users in one request. Returns `GITHUB_ISSUE`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| `assignees` | Required `GITHUB_USER_REFERENCE[]`. User logins or objects. |
+
+#### Remove assignee from issue
+
+`removeAssigneeFromIssue` unassigns one user. Returns `GITHUB_ISSUE`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| `assignee` | Required `GITHUB_USER_REFERENCE`. |
+
+#### Remove assignees from issue
+
+`removeAssigneesFromIssue` unassigns the listed users. Returns `GITHUB_ISSUE`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| `assignees` | Required `GITHUB_USER_REFERENCE[]`. User logins or objects. |
+
+### Labels
+
+#### Get labels
+
+`getLabels` lists labels defined in the repository. Returns `GITHUB_LABEL[]`.
+
+| Input | Value |
+| --- | --- |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Get issue labels
+
+`getIssueLabels` lists labels currently attached to the issue. Returns `GITHUB_LABEL[]`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+
+#### Add labels to issue
+
+`addLabelsToIssue` adds labels while keeping the existing ones. Returns `GITHUB_LABEL[]`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| `labels` | Required `GITHUB_LABEL_REFERENCE[]`. Label names or objects. |
+
+#### Set labels for issue
+
+`setLabelsForIssue` replaces the full label set. An empty list clears it. Returns `GITHUB_LABEL[]`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| `labels` | Required `GITHUB_LABEL_REFERENCE[]`. Label names or objects. |
+
+#### Remove label from issue
+
+`removeLabelFromIssue` removes one label and returns the remaining labels. Returns `GITHUB_LABEL[]`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| `label` | Required `GITHUB_LABEL_REFERENCE`. |
+
+#### Remove all labels from issue
+
+`removeAllLabelsFromIssue` clears every label on the issue. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+
+### Milestones
+
+#### Get milestones
+
+`getMilestones` lists milestones by state. Returns `GITHUB_MILESTONE[]`.
+
+| Input | Value |
+| --- | --- |
+| `state` | Optional `open`, `closed`, `all`. Defaults to `open`. |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Get milestone
+
+`getMilestone` reads one milestone by number. Returns `GITHUB_MILESTONE`.
+
+| Input | Value |
+| --- | --- |
+| Milestone number (`milestoneNumber`) | Required number. Milestone number. |
+
+#### Create milestone
+
+`createMilestone` adds a milestone to the repository. Returns `GITHUB_MILESTONE`.
+
+| Input | Value |
+| --- | --- |
+| `title` | Required text. |
+| `description` | Optional text. |
+| Due date (`dueOn`) | Optional text. ISO timestamp. |
+| `state` | Optional `open`, `closed`. |
+
+#### Update milestone
+
+`updateMilestone` changes the supplied milestone fields. Returns `GITHUB_MILESTONE`.
+
+| Input | Value |
+| --- | --- |
+| Milestone number (`milestoneNumber`) | Required number. Milestone number. |
+| `title` | Optional text. |
+| `description` | Optional text. |
+| Due date (`dueOn`) | Optional text. ISO timestamp. |
+| `state` | Optional `open`, `closed`. |
+
+#### Delete milestone
+
+`deleteMilestone` deletes the specified milestone. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| Milestone number (`milestoneNumber`) | Required number. Milestone number. |
+
+### Issue comments
+
+#### Get issue comments
+
+`getIssueComments` lists conversation comments on an issue. Returns `GITHUB_ISSUE_COMMENT[]`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Create issue comment
+
+`createIssueComment` posts a new comment. Repeating the call posts it again. Returns `GITHUB_ISSUE_COMMENT`.
+
+| Input | Value |
+| --- | --- |
+| Issue number (`issueNumber`) | Required number. Issue number within the repository. |
+| Comment (`body`) | Required text. |
+
+#### Update issue comment
+
+`updateIssueComment` replaces the body of a comment by its ID. Returns `GITHUB_ISSUE_COMMENT`.
+
+| Input | Value |
+| --- | --- |
+| Comment ID (`commentId`) | Required number. ID of the comment. |
+| Comment (`body`) | Required text. |
+
+#### Delete issue comment
+
+`deleteIssueComment` deletes an issue comment by ID. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| Comment ID (`commentId`) | Required number. ID of the comment. |
+
+### Pull requests
+
+#### Get pull request
+
+`getPullRequest` reads a pull request including its head and base branches. Returns `GITHUB_PULL_REQUEST`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+
+#### Get pull requests
+
+`getPullRequests` lists pull request summaries. For merge details, call **Get pull request**. Returns
+`GITHUB_PULL_REQUEST_SUMMARY[]`.
+
+| Input | Value |
+| --- | --- |
+| `state` | Optional `open`, `closed`, `all`. Defaults to `open`. |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Create pull request
+
+`createPullRequest` opens a pull request from `head` into `base`. Supply a title for a new pull request even
+though the node marks it optional. Returns `GITHUB_PULL_REQUEST`.
+
+| Input | Value |
+| --- | --- |
+| Source branch (`head`) | Required text. Source branch. |
+| Target branch (`base`) | Required text. Target branch. |
+| `title` | Optional text. |
+| `body` | Optional text. |
+| `draft` | Optional boolean. Save as a draft. |
+| Maintainers can modify (`maintainerCanModify`) | Optional boolean. Allow maintainers to edit the branch. |
+
+#### Update pull request
+
+`updatePullRequest` changes the specified fields, including the target branch if supplied. Returns
+`GITHUB_PULL_REQUEST`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+| `title` | Optional text. |
+| `body` | Optional text. |
+| `state` | Optional `open`, `closed`. |
+| Target branch (`base`) | Optional text. Target branch. |
+| Maintainers can modify (`maintainerCanModify`) | Optional boolean. Allow maintainers to edit the branch. |
+
+#### Close pull request
+
+`closePullRequest` closes a pull request without merging it. Returns `GITHUB_PULL_REQUEST`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+
+#### Reopen pull request
+
+`reopenPullRequest` reopens a closed pull request. Returns `GITHUB_PULL_REQUEST`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+
+#### Merge pull request
+
+`mergePullRequest` requests a merge. Supply `sha` to require the head you reviewed. Check `merged` in the
+result. Returns `GITHUB_PULL_REQUEST_MERGE_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+| Merge method (`mergeMethod`) | Optional `merge`, `squash`, `rebase`. |
+| Commit title (`commitTitle`) | Optional text. Merge commit title. |
+| Commit message (`commitMessage`) | Optional text. Merge commit body. |
+| Expected SHA (`sha`) | Optional text. Commit SHA. |
+
+### Reviews and inline comments
+
+#### Get pull request reviews
+
+`getPullRequestReviews` lists reviews on a pull request. Returns `GITHUB_PULL_REQUEST_REVIEW[]`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Create pull request review
+
+`createPullRequestReview` creates a review. Omit `event` to leave it pending. Returns
+`GITHUB_PULL_REQUEST_REVIEW`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+| `event` | Optional `APPROVE`, `REQUEST_CHANGES`, `COMMENT`. |
+| `body` | Optional text. Include a reason for changes or a comment. |
+| Commit SHA (`commitId`) | Optional text. Commit SHA. |
+
+#### Submit pull request review
+
+`submitPullRequestReview` publishes a pending review with the chosen decision. Returns
+`GITHUB_PULL_REQUEST_REVIEW`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+| Review ID (`reviewId`) | Required number. Review ID. |
+| `event` | Required `APPROVE`, `REQUEST_CHANGES`, `COMMENT`. |
+| `body` | Optional text. |
+
+#### Dismiss pull request review
+
+`dismissPullRequestReview` dismisses a review with the supplied explanation. Returns
+`GITHUB_PULL_REQUEST_REVIEW`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+| Review ID (`reviewId`) | Required number. Review ID. |
+| `message` | Required text. Reason for dismissal. |
+
+#### Get pull request review comments
+
+`getPullRequestReviewComments` lists inline comments on the diff. Returns
+`GITHUB_PULL_REQUEST_REVIEW_COMMENT[]`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+| `page` | Optional number. Defaults to 1. |
+| Results per page (`perPage`) | Optional number. 1–100. Defaults to 30. |
+
+#### Create pull request review comment
+
+`createPullRequestReviewComment` posts an inline comment. For a new comment, specify a diff line and side. For a
+reply, set `inReplyTo` to the parent comment ID. Returns `GITHUB_PULL_REQUEST_REVIEW_COMMENT`.
+
+| Input | Value |
+| --- | --- |
+| Pull request number (`pullRequestNumber`) | Required number. Pull request number. |
+| Comment (`body`) | Required text. |
+| Commit SHA (`commitId`) | Required text. Commit SHA. |
+| File path (`path`) | Required text. Path within the repository. |
+| `line` | Optional number. Last line to comment on. |
+| `side` | Optional `LEFT`, `RIGHT`. |
+| Start line (`startLine`) | Optional number. First line for a multiline comment. |
+| Start side (`startSide`) | Optional `LEFT`, `RIGHT`. |
+| In reply to (`inReplyTo`) | Optional number. Parent review comment ID. |
+
+#### Update pull request review comment
+
+`updatePullRequestReviewComment` replaces the text of an inline comment. Returns
+`GITHUB_PULL_REQUEST_REVIEW_COMMENT`.
+
+| Input | Value |
+| --- | --- |
+| Comment ID (`commentId`) | Required number. ID of the comment. |
+| Comment (`body`) | Required text. |
+
+#### Delete pull request review comment
+
+`deletePullRequestReviewComment` removes an inline comment by ID. Returns nothing.
+
+| Input | Value |
+| --- | --- |
+| Comment ID (`commentId`) | Required number. ID of the comment. |
+
+## Output fields
+
+GitHub uses snake case in responses. Pass `number` into an issue, pull request or milestone number field. Use
+`id` for resources such as comments, releases and reviews. Lists contain the same item types shown here.
+Optional values can be absent or null.
+
+| Result | Fields for the next step |
+| --- | --- |
+| `GITHUB_REPOSITORY` | Numeric `id`, text `name`, `full_name`, `default_branch` and `html_url`, boolean `private` and `owner` object. |
+| Branch and branch summary | Text `name`, boolean `protected` and a `commit` object with text `sha`. |
+| `GITHUB_COMMIT` | Text `sha` and `html_url`, `commit` object with text `message` and a list of `parents`. |
+| `GITHUB_RELEASE` | Numeric `id`, text `tag_name` and `html_url`, booleans `draft` and `prerelease`, list of `assets`. |
+| `GITHUB_COMMIT_STATUS` | Numeric `id`, text `state` and `context`, optional text `description` and `target_url`. |
+| `GITHUB_CHECK_RUN` | Numeric `id`, text `head_sha`, `name` and `status`, nullable `conclusion` and an `output` object. |
+| `GITHUB_WORKFLOW` | Numeric `id` and text `name`, `path` and `state`. |
+| `GITHUB_WORKFLOW_RUN` | Numeric `id`, `workflow_id` and `run_number`, text `head_sha` and nullable text `status` and `conclusion`. |
+| `GITHUB_ISSUE` | Numeric `id` and `number`, text `title`, `state` and `html_url`, optional `body` and lists of `labels` and `assignees`. |
+| `GITHUB_LABEL` | Numeric `id`, text `name` and `color`, optional text `description` and boolean `default`. |
+| `GITHUB_MILESTONE` | Numeric `id` and `number`, text `title` and `state`, nullable text `due_on`. |
+| `GITHUB_ISSUE_COMMENT` | Numeric `id`, text `html_url`, optional text `body` and optional `user` object. |
+| Pull request and summary | Numeric `number`, text `title`, `state` and `html_url`, `head` and `base` objects with text `ref` and `sha`. |
+| `GITHUB_PULL_REQUEST_MERGE_RESULT` | Boolean `merged` and text `sha` and `message`. |
+| `GITHUB_PULL_REQUEST_REVIEW` | Numeric `id`, text `state`, `body` and `html_url`, optional `user` object. |
+| `GITHUB_PULL_REQUEST_REVIEW_COMMENT` | Numeric `id`, text `path`, `body` and `commit_id`, optional numeric `line`. |
+
+See the [GitHub schemas](https://github.com/code0-tech/centaurus/tree/main/actions/github-action/src/generated)
+for the full nested responses.
+
+## Example flow
+
+Read an issue and list its labels without changing the repository.
+
+1. Start a manual flow with **Get issue**. For issue `42` in `acme/shop`, set `owner` to `acme`, `repository`
+   to `shop` and `issueNumber` to `42`. Substitute a repository and issue your token can read.
+2. Connect **Get issue labels**. Keep the same owner and repository and map the returned `number` to
+   `issueNumber`.
+3. Run the flow. Check the first result’s `title` and compare the second result’s label names with the issue. An
+   unlabeled issue returns an empty list.

@@ -1,0 +1,183 @@
+---
+title: Google Sheets
+description: Read and write cells and start flows when rows appear or a range changes.
+---
+
+Use the spreadsheet ID between `/d/` and `/edit` in the URL. A sheet is one tab in that file. Enter tab names as
+plain text and ranges in A1 notation, for example `Orders!A2:C10`.
+
+## Configuration and credentials
+
+Enable the Google Sheets API in your Google Cloud project. Create a service account, download its JSON key and
+share the spreadsheet with its `client_email`. Grant Viewer access for reads or Editor access for writes.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `serviceAccountKey` | On API nodes | Full JSON text with `client_email` and `private_key`. |
+| `scopes` | No | Space- or comma-separated OAuth scopes. Defaults to `https://www.googleapis.com/auth/spreadsheets`. |
+
+Supply these on each trigger and API function. Prefer a secret reference because literal keys travel with
+exported flows. **Create value range** and **Create A1 range** run locally without a key.
+
+## Triggers
+
+The first read sets a baseline without firing. A restart, reconnect or changed watch starts a new baseline.
+Polling misses edits that revert between reads. To avoid a loop, write to a different tab or range.
+
+### Google Sheets row added
+
+`GoogleSheetsRowAdded` starts once per nonempty row beyond the previous end of a tab. Use an append-only tab
+because inserting rows in the middle can shift the last row. The flow receives `SHEETS_ROW`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Service account key (JSON) (`serviceAccountKey`) | Required text. JSON for this account. |
+| Spreadsheet ID (`spreadsheetId`) | Required text. ID from the file URL. |
+| Sheet name (`sheetName`) | Required text. Exact tab name. |
+| Poll interval (seconds) (`pollIntervalSeconds`) | Optional number. 10–86400 seconds. Defaults to 60. |
+| OAuth scopes (`scopes`) | Optional text. Omit for the Sheets scope. |
+
+### Google Sheets row updated
+
+`GoogleSheetsRowUpdated` starts when the displayed values in a range change, including when you clear cells. It
+sends the entire current range. The flow receives `SHEETS_VALUE_RANGE`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Service account key (JSON) (`serviceAccountKey`) | Required text. JSON for this account. |
+| Spreadsheet ID (`spreadsheetId`) | Required text. ID from the file URL. |
+| `range` | Required text. A1 reference. |
+| Poll interval (seconds) (`pollIntervalSeconds`) | Optional number. 10–86400 seconds. Defaults to 60. |
+| OAuth scopes (`scopes`) | Optional text. Omit for the Sheets scope. |
+
+## Functions
+
+Append and update use `USER_ENTERED`. Sheets can interpret text as dates, numbers or formulas. Escape untrusted
+input that should stay literal. Limit reads to 8 MiB of response data and encoded results to 960 KiB.
+
+### Append row
+
+`sheetsAppendRow` appends a row of cells to a tab. Returns `SHEETS_UPDATE_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| Service account key (JSON) (`serviceAccountKey`) | Required text. JSON for this account. |
+| Spreadsheet ID (`spreadsheetId`) | Required text. ID from the file URL. |
+| Sheet name (`sheetName`) | Required text. Exact tab name. |
+| `values` | Required list of text. Cell values in order. |
+| OAuth scopes (`scopes`) | Optional text. Omit for the Sheets scope. |
+
+### Update range
+
+`sheetsUpdateRange` writes rows of values starting at the specified range. Returns `SHEETS_UPDATE_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| Service account key (JSON) (`serviceAccountKey`) | Required text. JSON for this account. |
+| Spreadsheet ID (`spreadsheetId`) | Required text. ID from the file URL. |
+| `range` | Required text. A1 reference. |
+| `values` | Required list of rows of text. Cell values in order. |
+| OAuth scopes (`scopes`) | Optional text. Omit for the Sheets scope. |
+
+### Get range
+
+`sheetsGetRange` reads displayed values as rows of text. Returns `SHEETS_VALUE_RANGE`.
+
+| Input | Value |
+| --- | --- |
+| Service account key (JSON) (`serviceAccountKey`) | Required text. JSON for this account. |
+| Spreadsheet ID (`spreadsheetId`) | Required text. ID from the file URL. |
+| `range` | Required text. A1 reference. |
+| OAuth scopes (`scopes`) | Optional text. Omit for the Sheets scope. |
+
+### Lookup row
+
+`sheetsLookupRow` finds the first exact match in a column. A miss sets `matched` to false, `rowNumber` to null
+and `values` to an empty list. Returns `SHEETS_ROW`.
+
+| Input | Value |
+| --- | --- |
+| Service account key (JSON) (`serviceAccountKey`) | Required text. JSON for this account. |
+| Spreadsheet ID (`spreadsheetId`) | Required text. ID from the file URL. |
+| Sheet name (`sheetName`) | Required text. Exact tab name. |
+| `column` | Required text. Column letters or a one-based index such as `2`. |
+| `value` | Required text. Displayed text to match. |
+| OAuth scopes (`scopes`) | Optional text. Omit for the Sheets scope. |
+
+### Clear range
+
+`sheetsClearRange` clears values while preserving formatting. A successful call returns true. Returns `BOOLEAN`.
+
+| Input | Value |
+| --- | --- |
+| Service account key (JSON) (`serviceAccountKey`) | Required text. JSON for this account. |
+| Spreadsheet ID (`spreadsheetId`) | Required text. ID from the file URL. |
+| `range` | Required text. A1 reference. |
+| OAuth scopes (`scopes`) | Optional text. Omit for the Sheets scope. |
+
+### Create sheet
+
+`sheetsCreateSheet` adds a tab to the spreadsheet. Returns `SHEETS_SHEET`.
+
+| Input | Value |
+| --- | --- |
+| Service account key (JSON) (`serviceAccountKey`) | Required text. JSON for this account. |
+| Spreadsheet ID (`spreadsheetId`) | Required text. ID from the file URL. |
+| `title` | Required text. New tab name. |
+| OAuth scopes (`scopes`) | Optional text. Omit for the Sheets scope. |
+
+### Batch update
+
+`sheetsBatchUpdate` sends Google Sheets batch requests and returns the replies in request order. Returns
+`SHEETS_BATCH_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| Service account key (JSON) (`serviceAccountKey`) | Required text. JSON for this account. |
+| Spreadsheet ID (`spreadsheetId`) | Required text. ID from the file URL. |
+| `requests` | Required list of objects. Sheets API requests. |
+| OAuth scopes (`scopes`) | Optional text. Omit for the Sheets scope. |
+
+### Create value range
+
+`sheetsCreateValueRange` builds a range object without writing any cells. Returns `SHEETS_VALUE_RANGE`.
+
+| Input | Value |
+| --- | --- |
+| `range` | Required text. A1 reference. |
+| `values` | Required list of rows of text. Cell values in order. |
+| Major dimension (`majorDimension`) | Optional text. `ROWS` by default, or `COLUMNS`. |
+
+### Create A1 range
+
+`sheetsCreateA1Range` quotes the tab name and builds a reference. Omit both end inputs for a single cell.
+Returns `TEXT`.
+
+| Input | Value |
+| --- | --- |
+| Sheet name (`sheetName`) | Required text. Exact tab name. |
+| Start column (`startColumn`) | Required text. Column letters. |
+| Start row (`startRow`) | Required number. One-based row number. |
+| End column (`endColumn`) | Optional text. Column letters. Defaults to the start column. |
+| End row (`endRow`) | Optional number. One-based. Defaults to the start row. |
+
+## Output fields
+
+| Result | Fields |
+| --- | --- |
+| `SHEETS_ROW` | Boolean `matched` and list of text `values`. Text `spreadsheetId`, `range` and number `rowNumber` may be null. |
+| `SHEETS_VALUE_RANGE` | Text `range` and `majorDimension` plus `values` as a list of lists of text. |
+| `SHEETS_UPDATE_RESULT` | Text `spreadsheetId` and `updatedRange`. Numbers `updatedRows`, `updatedColumns` and `updatedCells`. |
+| `SHEETS_BATCH_RESULT` | Text `spreadsheetId` and list of reply objects in `replies`. |
+| `SHEETS_SHEET` | Numeric `sheetId` and text `title`. `sheetType` (text), `index`, `rowCount` and `columnCount` (numbers) can be null. |
+
+## Example flow
+
+Copy new orders from one tab to another in the same spreadsheet.
+
+1. Create `Orders` and `Archive` tabs. Choose **Google Sheets row added** with your key, spreadsheet ID and
+   `Orders` as `sheetName`.
+2. Connect **Append row** with a key that can write, the same spreadsheet ID and `Archive` as `sheetName`. Map
+   the trigger's `values` directly to `values`.
+3. Wait for the first poll, then append `A-104` and `Ready` in a new row on `Orders`. Check for those two cells
+   in a new row on `Archive`.

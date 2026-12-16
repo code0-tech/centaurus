@@ -1,0 +1,176 @@
+---
+title: Telegram
+description: Send messages and files, receive bot updates and answer inline buttons.
+---
+
+Create a bot with [BotFather](https://t.me/BotFather) using `/newbot`. Use **Get bot** to check the token. To
+read ordinary group messages, review the bot’s privacy mode with `/setprivacy`.
+
+## Configuration and credentials
+
+Supply the bot token on each node. Only triggers need a public webhook. Run one Telegram action per Aquila
+deployment and persist the receipts directory across restarts.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `botToken` | Yes | Token issued by BotFather, supplied as text. |
+| `webhookSecret` | No | Use one secret per bot. Omit on all triggers to derive it from the bot token. |
+| `TELEGRAM_WEBHOOK_URL` | For triggers | Public HTTPS base URL on the action host, for example `https://bots.example.com`. |
+| `TELEGRAM_WEBHOOK_HOST` and `TELEGRAM_WEBHOOK_PORT` | No | Local listener. Defaults to `0.0.0.0:8080`. |
+| `TELEGRAM_STATE_DIR` | No | Writable receipts directory. Defaults to `data`. Mount `/app/data` in the container. |
+
+The action registers `/telegram/<id>` under the base URL. Forward that path and the
+`X-Telegram-Bot-Api-Secret-Token` header through the TLS proxy. Missing or incorrect secrets return 401.
+Explicit secrets must contain 1–256 letters, digits, underscores or hyphens. When secrets conflict, only flows
+compatible with the first explicit secret in flow ID order are active.
+
+## Triggers
+
+### Telegram message received
+
+`TelegramMessageReceived` starts on a new `message` the bot can read. Edits and channel posts do not trigger it.
+The flow receives `TELEGRAM_MESSAGE`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+| Webhook secret (`webhookSecret`) | Optional text. Use the shared secret for this bot or omit. |
+| Chat ID (`chatId`) | Optional text. Exact chat ID. Empty matches all chats. |
+
+### Telegram button pressed
+
+`TelegramCallbackQuery` starts on a `callback_query` from a button with callback data. URL buttons open a link
+instead. Pass `id` to **Answer callback query** to stop the loading indicator. The flow receives
+`TELEGRAM_CALLBACK_QUERY`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+| Webhook secret (`webhookSecret`) | Optional text. Use the shared secret for this bot or omit. |
+| Chat ID (`chatId`) | Optional text. Exact chat ID. Empty matches all chats. |
+| Callback data (`data`) | Optional text. Exact callback data, including spaces. Empty matches all. |
+
+## Functions
+
+Each `TELEGRAM_INLINE_KEYBOARD_BUTTON` needs a text label in `text` and exactly one of `url` or `callbackData`
+(text up to 64 bytes). Send photos and documents by reference. These nodes do not upload file bytes.
+
+### Send message
+
+`telegramSendMessage` sends a new message or reply. Returns `TELEGRAM_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+| Chat ID (`chatId`) | Required text. Chat ID or `@channelusername`. |
+| `text` | Required text. 1–4096 characters. |
+| Parse mode (`parseMode`) | Optional `MarkdownV2`, `HTML`. Omit for plain text. |
+| Inline keyboard (`inlineKeyboard`) | Optional `TELEGRAM_INLINE_KEYBOARD_BUTTON[][]`. Rows of buttons. |
+| Reply to message ID (`replyToMessageId`) | Optional number. Message in the same chat. |
+
+### Send photo
+
+`telegramSendPhoto` sends a photo by file ID or URL. URL downloads are limited to 5 MB. Returns
+`TELEGRAM_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+| Chat ID (`chatId`) | Required text. Chat ID or `@channelusername`. |
+| `photo` | Required text. A Telegram file ID or HTTP URL. |
+| `caption` | Optional text. Up to 1,024 characters. |
+| Parse mode (`parseMode`) | Optional `MarkdownV2`, `HTML`. Omit for plain text. |
+| Inline keyboard (`inlineKeyboard`) | Optional `TELEGRAM_INLINE_KEYBOARD_BUTTON[][]`. Rows of buttons. |
+| Reply to message ID (`replyToMessageId`) | Optional number. Message in the same chat. |
+
+### Send document
+
+`telegramSendDocument` sends a document by file ID or URL. URL downloads are limited to 20 MB. Returns
+`TELEGRAM_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+| Chat ID (`chatId`) | Required text. Chat ID or `@channelusername`. |
+| `document` | Required text. A Telegram file ID or HTTP URL. |
+| `caption` | Optional text. Up to 1,024 characters. |
+| Parse mode (`parseMode`) | Optional `MarkdownV2`, `HTML`. Omit for plain text. |
+| Inline keyboard (`inlineKeyboard`) | Optional `TELEGRAM_INLINE_KEYBOARD_BUTTON[][]`. Rows of buttons. |
+| Reply to message ID (`replyToMessageId`) | Optional number. Message in the same chat. |
+
+### Edit message text
+
+`telegramEditMessageText` replaces the text of a bot message. Omitting the keyboard removes the old one. Returns
+`TELEGRAM_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+| Chat ID (`chatId`) | Required text. Chat ID or `@channelusername`. |
+| Message ID (`messageId`) | Required number. Message in the target chat. |
+| `text` | Required text. 1–4096 characters. |
+| Parse mode (`parseMode`) | Optional `MarkdownV2`, `HTML`. Omit for plain text. |
+| Inline keyboard (`inlineKeyboard`) | Optional `TELEGRAM_INLINE_KEYBOARD_BUTTON[][]`. Rows of buttons. |
+
+### Delete message
+
+`telegramDeleteMessage` removes a message and returns true on success. Telegram limits deletion to messages
+under 48 hours old. Deleting other users’ group messages requires admin permission. Returns `boolean`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+| Chat ID (`chatId`) | Required text. Chat ID or `@channelusername`. |
+| Message ID (`messageId`) | Required number. Message in the target chat. |
+
+### Answer callback query
+
+`telegramAnswerCallbackQuery` acknowledges a button press and optionally displays a notification. True means the
+request succeeded. Returns `boolean`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+| Callback query ID (`callbackQueryId`) | Required text. The button trigger’s `id`. |
+| `text` | Optional text. Up to 200 characters. Empty shows nothing. |
+| Show alert (`showAlert`) | Optional boolean. True opens an alert. Defaults to a notification. |
+
+### Get chat
+
+`telegramGetChat` reads a chat the bot belongs to or a public channel. Returns `TELEGRAM_CHAT`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+| Chat ID (`chatId`) | Required text. Chat ID or `@channelusername`. |
+
+### Get bot
+
+`telegramGetMe` reads the user account behind the token. Returns `TELEGRAM_USER`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token from BotFather. |
+
+## Output fields
+
+Optional values can be null. Chat and user IDs are text. Message IDs are numbers.
+
+| Type | Fields |
+| --- | --- |
+| `TELEGRAM_USER` | `id`, boolean `isBot`, text `firstName` and optional text `lastName`, `username` and `languageCode`. |
+| `TELEGRAM_CHAT` | `id`, text `type` and optional text `title`, `username`, `firstName` and `lastName`. |
+| `TELEGRAM_MESSAGE` | `messageId`, `chat` object, optional `from` user, ISO text `date` and optional `editDate`. |
+| Message content | Optional `text`, `caption`, `photoFileId` and `documentFileId` as text, plus numeric `replyToMessageId`. |
+| `TELEGRAM_CALLBACK_QUERY` | Text `id` and `chatInstance`, `from` user and optional `message` object. |
+| Button details | Optional text `inlineMessageId` and `data`. Inline messages can lack a chat. |
+
+## Example flow
+
+Reply to a new message without copying the user’s text.
+
+1. Choose **Telegram message received** with the bot token and your test chat ID. Leave the webhook secret empty
+   on all flows for this bot.
+2. Add **Send message** with the same bot token. Map `chat.id` to `chatId` and `messageId` to
+   `replyToMessageId`. Enter `Received!` for `text`.
+3. Send a message to the bot from the test chat and look for `Received!` as a reply to that message.
