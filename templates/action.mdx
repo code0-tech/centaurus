@@ -1,0 +1,49 @@
+---
+title: Action name
+description: Describe what this action lets you do in a flow.
+---
+
+Explain when to use the action and what you need before you start.
+
+## Configuration and credentials
+
+Explain where to get the credentials, which permissions they need and where to enter them.
+If the action needs no credentials, say so.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| Setting name (`identifier`) | Yes or no | Describe the expected value, where to set it and any default. |
+
+## Triggers
+
+### Trigger name
+
+Explain when `TriggerIdentifier` starts a flow and which events it ignores.
+
+| Trigger input | Effect |
+| --- | --- |
+| Setting name (`identifier`) | Give the type, whether it is required and what matches if omitted. |
+
+**Output** — Describe the `PAYLOAD_TYPE` fields the flow receives, including their names and types.
+If the trigger sends no data, say so.
+
+## Functions
+
+### Function name
+
+Explain what `functionIdentifier` does and any limits that affect the caller.
+
+| Input | Value |
+| --- | --- |
+| Parameter name (`identifier`) | Give the type, whether it is required, allowed values and default. |
+
+**Output** — Describe the `RETURN_TYPE` and the fields the next node can use, including their names and types.
+Note any fields that can be empty, or say if the function returns nothing.
+
+## Example flow
+
+Describe the goal of one flow.
+
+1. Choose a trigger and give its settings.
+2. Connect the next node and show how to fill its inputs using sample values or fields from the trigger.
+3. Run the flow and show what to look for in the result.

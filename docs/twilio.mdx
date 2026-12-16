@@ -1,0 +1,48 @@
+---
+title: Twilio
+description: Send SMS, MMS and WhatsApp messages from a flow.
+---
+
+Add **Send message** after a trigger to notify someone when your flow runs.
+Incoming messages cannot start a flow with this action.
+
+## Configuration and credentials
+
+Get your [Account SID and Auth Token](https://help.twilio.com/articles/55716118489243) from the Twilio Console.
+Enter them in your project's Twilio action configuration.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| Account SID (`account_sid`) | Yes | The ID of the Twilio account that owns the sender. |
+| Auth token (`auth_token`) | Yes | The secret token for that account. |
+| Default sender (`from_number`) | When **From** is empty | A Twilio phone number, short code or channel address. |
+
+## Functions
+
+### Send message
+
+`sendMessage` sends one message per call. All inputs are strings.
+For WhatsApp, prefix both numbers with `whatsapp:`, as in `whatsapp:+12025550123`.
+
+| Input | Value |
+| --- | --- |
+| To (`ToPhoneNumber`) | Required. An E.164 number such as `+12025550123` or a channel address. |
+| `Body` | Required. Message text up to 1,600 characters. |
+| From (`FromPhoneNumber`) | Overrides **Default sender**. Required if you left that setting empty. |
+| Media URL (`MediaUrl`) | Optional. A URL for Twilio to fetch and attach as MMS media. |
+
+**Output** — The `TWILIO_MESSAGE` result includes the message ID (`sid`) and its initial `status`, both strings.
+Use the ID to look up the message in Twilio.
+When the [message status](https://www.twilio.com/docs/messaging/api/message-resource) is `queued`,
+Twilio has accepted the request and delivery is still pending.
+
+## Example flow
+
+Send yourself a daily SMS reminder at 09:00 UTC.
+
+1. Set **Default sender** to a Twilio number that can send SMS.
+2. Start a flow with **Cron Job**. Set **Minute** to `0`, **Hour** to `9` and all three remaining fields to `*`.
+3. Connect **Send message**. Set **To** to your own number in E.164 format and **Body** to `Review today's orders.`
+   Leave **From** and **Media URL** empty.
+4. Save the flow. After the next scheduled run, open **Send message** in the execution timeline
+   and check **Result** for the message's `sid` and `status`.
