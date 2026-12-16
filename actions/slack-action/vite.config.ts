@@ -3,8 +3,8 @@ import { resolve } from 'path';
 
 export default defineConfig({
     build: {
-        target: "node18",
-        ssr: resolve(__dirname, 'src/index.ts'),
+        target: "node24",
+        ssr: resolve(import.meta.dirname, 'src/index.ts'),
         rollupOptions: {
             external: (id) =>
                 [
