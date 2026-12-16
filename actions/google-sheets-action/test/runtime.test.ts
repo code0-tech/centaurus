@@ -1,8 +1,7 @@
 import "reflect-metadata";
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FunctionContext } from "@code0-tech/hercules";
-import { Flows, Module } from "@code0-tech/tucana/shared";
+import { Module } from "@code0-tech/tucana/shared";
 import axios, { AxiosError, type AxiosResponse } from "axios";
 import { DEFAULT_SCOPES, SheetsClient } from "../src/client.js";
 import { SheetsGetRangeFunction } from "../src/functions/sheetsGetRangeFunction.js";
@@ -48,7 +47,7 @@ afterEach(() => {
     vi.unstubAllEnvs();
 });
 
-it("exports every runtime definition and both sample flows without publishing an environment key", async () => {
+it("exports every runtime definition without publishing an environment key", async () => {
     vi.stubEnv("HERCULES_EXPORT", "1");
     vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", "test-key-canary");
     vi.stubEnv("HERCULES_ACTION_ID", "sheets-test");
@@ -72,17 +71,25 @@ it("exports every runtime definition and both sample flows without publishing an
         expect(params.at(-1)).toMatchObject({ runtimeName: "scopes", optional: true });
         expect(fn.signature).toMatch(/^\(serviceAccountKey: string, spreadsheetId: string,/);
     }
-    const flows = Flows.fromJsonString(readFileSync(new URL("../examples/flowExport.json", import.meta.url), "utf8"));
-    for (const flow of flows.flows) {
-        const event = mod.runtimeFlowTypes.find(e => e.identifier === flow.type);
-        expect(event?.signature).toBe(flow.signature);
-        expect(event?.runtimeSettings[0]).toMatchObject({ identifier: "serviceAccountKey", optional: false });
-        expect(event?.runtimeSettings.at(-1)).toMatchObject({ identifier: "scopes", optional: true });
-        expect(event?.runtimeSettings.slice(0, -1).map(s => s.identifier)).toEqual(flow.settings.map(s => s.flowSettingId));
-        for (const node of flow.nodeFunctions) {
-            const fn = mod.runtimeFunctionDefinitions.find(f => f.runtimeName === node.runtimeFunctionId);
-            expect(fn?.runtimeParameterDefinitions.filter(p => !p.optional).map(p => p.runtimeName)).toEqual(node.parameters.map(p => p.runtimeParameterId));
-        }
+    for (const [name, target] of [["sheetsAppendRow", "sheetName"], ["sheetsUpdateRange", "range"]]) {
+        const fn = mod.runtimeFunctionDefinitions.find(f => f.runtimeName === name);
+        expect(fn?.runtimeParameterDefinitions.filter(p => !p.optional).map(p => p.runtimeName))
+            .toEqual(["serviceAccountKey", "spreadsheetId", target, "values"]);
+    }
+    for (const event of mod.runtimeFlowTypes) {
+        const added = event.identifier === "GoogleSheetsRowAdded";
+        const target = added ? "sheetName" : "range";
+        const payload = added ? "SHEETS_ROW" : "SHEETS_VALUE_RANGE";
+        expect(event.signature).toBe(
+            `(serviceAccountKey: string, spreadsheetId: string, ${target}: string, pollIntervalSeconds?: number, scopes?: string): ${payload}`
+        );
+        expect(event.runtimeSettings).toMatchObject([
+            { identifier: "serviceAccountKey", optional: false },
+            { identifier: "spreadsheetId", optional: false },
+            { identifier: target, optional: false },
+            { identifier: "pollIntervalSeconds", optional: true },
+            { identifier: "scopes", optional: true },
+        ]);
     }
 });
 

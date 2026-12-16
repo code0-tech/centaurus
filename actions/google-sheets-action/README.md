@@ -65,26 +65,7 @@ Checkpoints live in memory. Restarting or reconnecting, changing the watch or ro
 Changes that revert between polls are invisible. Inserting a row in the middle or deleting and appending between
 polls can change which row appears at the end. Use an append-only tab for the added-row trigger.
 
-### Example flows
-
-[flowExport.json](examples/flowExport.json) contains two flows for static Aquila. In a separate test spreadsheet
-create tabs named `Inbox`, `Archive` and `Mirror`. Put headers in `Inbox!A1:B1` and a test row in `Inbox!A2:B2`.
-
-Prepare a private copy for project 1. The helper reads the key from standard input and prints only the path to
-the generated file. It fills in both trigger inputs and both function arguments.
-
-```sh
-node examples/prepare-flow.mjs YOUR_SPREADSHEET_ID < /path/to/service-account.json
-```
-
-Load that file as the static flow export in an isolated runtime with Aquila, Taurus and this action.
-The file contains the key in plain text. Delete the generated copy when the test ends.
-After the first poll, try these changes.
-
-- Append `["T-87", "Open"]` to `Inbox`. Flow 871 passes the new row's `values` to `sheetsAppendRow` on `Archive`.
-- Edit `Inbox!B2`. Flow 872 copies the displayed values of `Inbox!A1:B2` to `Mirror!A1:B2`.
-
-Keep the destinations separate from the watched cells to avoid a loop. A trigger waits up to 60 seconds for
+Avoid writing to watched cells from the same flow to prevent loops. A trigger waits up to 60 seconds for
 each flow result before continuing. Static Aquila may omit results, so further rows can take an extra minute each.
 
 ## Data types
