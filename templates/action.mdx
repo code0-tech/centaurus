@@ -24,7 +24,7 @@ Explain when `TriggerIdentifier` starts a flow and which events it ignores.
 | --- | --- |
 | Setting name (`identifier`) | Give the type, whether it is required and what matches if omitted. |
 
-**Output** — Describe the `PAYLOAD_TYPE` fields the flow receives, including their names and types.
+List the name and type of each field in the trigger's **output** (`PAYLOAD_TYPE`).
 If the trigger sends no data, say so.
 
 ## Functions
@@ -37,7 +37,7 @@ Explain what `functionIdentifier` does and any limits that affect the caller.
 | --- | --- |
 | Parameter name (`identifier`) | Give the type, whether it is required, allowed values and default. |
 
-**Output** — Describe the `RETURN_TYPE` and the fields the next node can use, including their names and types.
+Describe the function's **output** (`RETURN_TYPE`). List the names and types of fields the next node can use.
 Note any fields that can be empty, or say if the function returns nothing.
 
 ## Example flow

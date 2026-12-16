@@ -31,7 +31,7 @@ For WhatsApp, prefix both numbers with `whatsapp:`, as in `whatsapp:+12025550123
 | From (`FromPhoneNumber`) | Overrides **Default sender**. Required if you left that setting empty. |
 | Media URL (`MediaUrl`) | Optional. A URL for Twilio to fetch and attach as MMS media. |
 
-**Output** — The `TWILIO_MESSAGE` result includes the message ID (`sid`) and its initial `status`, both strings.
+The **output** is a `TWILIO_MESSAGE`. It includes the message ID (`sid`) and initial `status`, both strings.
 Use the ID to look up the message in Twilio.
 When the [message status](https://www.twilio.com/docs/messaging/api/message-resource) is `queued`,
 Twilio has accepted the request and delivery is still pending.
