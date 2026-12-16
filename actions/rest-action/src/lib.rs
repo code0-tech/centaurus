@@ -117,7 +117,7 @@ fn build_action(
         .unwrap_or_else(|err| panic!("invalid HERCULES_REQUEST_QUEUE_CAPACITY: {err}"));
     let mut action = Action::new(
         env("HERCULES_ACTION_ID", "rest-action"),
-        env("HERCULES_SDK_VERSION", "0.0.0"),
+        env("HERCULES_SDK_VERSION", "1.9.0"),
     )
     .aquila_url(env("HERCULES_AQUILA_URL", "127.0.0.1:8081"))
     .request_queue_capacity(request_queue_capacity)

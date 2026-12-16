@@ -5,6 +5,7 @@ use crate::flow_setting;
 
 pub(super) enum FlowAuthConfig {
     Unauthenticated,
+    HubSpot,
     Authenticated(AuthenticationType),
     Invalid,
 }
@@ -16,6 +17,10 @@ pub(super) fn flow_auth_config(flow: &ActionFlow) -> FlowAuthConfig {
 
     if is_unauthenticated_value(raw_auth_type) {
         return FlowAuthConfig::Unauthenticated;
+    }
+
+    if raw_auth_type == "HubSpot" {
+        return FlowAuthConfig::HubSpot;
     }
 
     match AuthenticationType::parse(raw_auth_type) {

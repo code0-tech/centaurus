@@ -13,7 +13,7 @@ use crate::content_type;
 use crate::pending::RespondPayload;
 
 pub fn error_to_http_response(status: StatusCode, msg: &str) -> Response<Full<Bytes>> {
-    let body = format!(r#"{{"error": "{}"}}"#, msg);
+    let body = serde_json::json!({ "error": msg }).to_string();
     Response::builder()
         .status(status)
         .header("content-type", "application/json")
@@ -106,6 +106,17 @@ fn create_http_response(
 mod tests {
     use super::*;
     use http_body_util::BodyExt;
+
+    #[tokio::test]
+    async fn schema_errors_with_quotes_are_valid_json() {
+        let message = r#"at $/0/propertyName: "dealstage" was expected"#;
+        let response = error_to_http_response(StatusCode::BAD_REQUEST, message);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"],
+            message
+        );
+    }
 
     #[tokio::test]
     async fn respond_payload_is_used_as_response() {

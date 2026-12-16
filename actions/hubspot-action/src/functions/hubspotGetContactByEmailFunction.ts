@@ -1,0 +1,25 @@
+import {
+    Description, DisplayIcon, DisplayMessage, Documentation, FunctionContext,
+    Identifier, Name, Parameter, Signature,
+} from "@code0-tech/hercules";
+import { handleHubSpotError, getContactByEmail } from "../helpers.js";
+import { HubSpotContact } from "../data_types/hubspotContact.js";
+
+@Identifier("hubspotGetContactByEmail")
+@DisplayIcon("simple:hubspot")
+@Signature("(accessToken: string, email: string): HUBSPOT_CONTACT")
+@Name({ code: "en-US", content: "Get contact by email" })
+@DisplayMessage({ code: "en-US", content: "Get HubSpot contact ${email}" })
+@Documentation({ code: "en-US", content: "Looks up a single HubSpot contact by its email property. Fails if no contact matches." })
+@Description({ code: "en-US", content: "Fetches a HubSpot contact by email." })
+@Parameter({ runtimeName: "accessToken", name: [{ code: "en-US", content: "Access token" }], description: [{ code: "en-US", content: "Private-app access token (Bearer) of the HubSpot account to use." }] })
+@Parameter({ runtimeName: "email", name: [{ code: "en-US", content: "Email" }], description: [{ code: "en-US", content: "The email address to look up." }] })
+export class HubSpotGetContactByEmailFunction {
+    async run(_context: FunctionContext, accessToken: string, email: string): Promise<HubSpotContact> {
+        try {
+            return await getContactByEmail(email, accessToken);
+        } catch (error) {
+            handleHubSpotError(error, "ERROR_SEARCHING_HUBSPOT_CONTACT");
+        }
+    }
+}

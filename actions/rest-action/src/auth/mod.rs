@@ -1,4 +1,5 @@
 mod credentials;
+mod hubspot;
 mod jwt;
 mod settings;
 mod types;
@@ -10,16 +11,24 @@ use hyper::{
 use tucana::aquila::ActionFlow;
 
 use self::credentials::matches_authorization;
+use self::hubspot::HubSpotAuth;
 use self::settings::{FlowAuthConfig, flow_auth_config};
 pub use self::types::AuthenticationError;
 use crate::flow_setting;
 
-pub fn validate_flow_auth(
-    flow: &ActionFlow,
+pub fn validate_flow_auth<'a>(
+    flow: &'a ActionFlow,
     headers: &HeaderMap<HeaderValue>,
-) -> Result<(), AuthenticationError> {
+) -> Result<Option<HubSpotAuth<'a>>, AuthenticationError> {
     let auth_type = match flow_auth_config(flow) {
-        FlowAuthConfig::Unauthenticated => return Ok(()),
+        FlowAuthConfig::Unauthenticated => return Ok(None),
+        // Signature verification needs the original body. Keep the existing
+        // header-only schemes ahead of admission and body collection.
+        FlowAuthConfig::HubSpot => {
+            return HubSpotAuth::from_flow(flow)
+                .map(Some)
+                .ok_or(AuthenticationError::InvalidAuthorization);
+        }
         FlowAuthConfig::Invalid => {
             log::warn!(
                 "auth reject: flow_id={} reason=invalid_http_auth",
@@ -50,7 +59,7 @@ pub fn validate_flow_auth(
     };
 
     if matches_authorization(auth_type, auth_value, authorization) {
-        Ok(())
+        Ok(None)
     } else {
         log::debug!(
             "auth reject: flow_id={} reason=authorization_mismatch",

@@ -31,6 +31,7 @@ include:
   - smtp-action
   - google-sheets-action
   - github-action
+  - hubspot-action
   - ai-action
   - discord-action
   - slack-action
