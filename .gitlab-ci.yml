@@ -40,7 +40,7 @@ include:
   - cron-action
   - rest-action
   - mcp-action
-  - smtp-action
+  - sftp-action
 
 test-node:
   image: node:24.10.0
