@@ -12,9 +12,12 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@code0-tech/hercules": "^1.1.1",
+    "@code0-tech/hercules": "^1.9.0",
+    "@code0-tech/tucana": "^0.0.86",
     "axios": "^1.7.7",
-    "google-auth-library": "^9.14.0"
+    "google-auth-library": "^9.14.0",
+    "reflect-metadata": "^0.2.2",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -22,5 +25,51 @@
     "typescript": "^5.9.3",
     "vite": "^8.0.3",
     "vitest": "^4.1.10"
+  },
+  "packageManager": "npm@11.21.3",
+  "lint": {
+    "ignore": {
+      "PKG-02": {
+        "reason": "Keep Zod 4.6.7 for GHSA-mrhx-c7xc-m3w5. The reference action pins 4.4.3, which is affected.",
+        "targets": [
+          "package.json"
+        ]
+      },
+      "NAME-01": {
+        "reason": "Issue #43 specifies sheets, SHEETS_ and GoogleSheets identifiers. The directory prefix google-sheets contains a hyphen, which is invalid in all three naming conventions.",
+        "targets": [
+          "sheetsAppendRow",
+          "sheetsUpdateRange",
+          "sheetsGetRange",
+          "sheetsLookupRow",
+          "sheetsClearRange",
+          "sheetsCreateSheet",
+          "sheetsBatchUpdate",
+          "sheetsCreateValueRange",
+          "sheetsCreateA1Range",
+          "GoogleSheetsRowAdded",
+          "GoogleSheetsRowUpdated",
+          "SHEETS_VALUE_RANGE",
+          "SHEETS_UPDATE_RESULT",
+          "SHEETS_BATCH_RESULT",
+          "SHEETS_ROW",
+          "SHEETS_SHEET",
+          "SHEETS_SPREADSHEET_META",
+          "MISSING_GOOGLE_CREDENTIALS",
+          "INVALID_GOOGLE_CREDENTIALS",
+          "GOOGLE_AUTH_FAILED",
+          "INVALID_SHEETS_COLUMN",
+          "SHEETS_INVALID_SHEET",
+          "SHEETS_RESULT_TOO_LARGE"
+        ]
+      },
+      "EVT-01": {
+        "reason": "Both watchers require a spreadsheet and a specific tab or range to read from the Sheets API.",
+        "targets": [
+          "GoogleSheetsRowAdded",
+          "GoogleSheetsRowUpdated"
+        ]
+      }
+    }
   }
 }

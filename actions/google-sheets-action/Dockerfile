@@ -1,13 +1,12 @@
 FROM node:24.10.0-alpine
-
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
+COPY package.json package-lock.json ./
+RUN corepack enable npm && npm ci
 
-RUN npm ci
-
-COPY . .
-
+COPY tsconfig.json vite.config.ts ./
+COPY src/ ./src/
 RUN npm run build
 
-CMD ["npm", "run", "start"]
+USER node
+CMD ["node", "dist/index.js"]

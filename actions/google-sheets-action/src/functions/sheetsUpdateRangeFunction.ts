@@ -1,3 +1,4 @@
+import { handleSheetsError } from "../client.js";
 import {
     Description,
     DisplayIcon,
@@ -7,7 +8,6 @@ import {
     Identifier,
     Name,
     Parameter,
-    RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
 import { updateRange } from "../helpers.js";
@@ -47,15 +47,9 @@ export class SheetsUpdateRangeFunction {
         values: string[][]
     ): Promise<SheetsUpdateResult> {
         try {
-            return await updateRange(spreadsheetId, range, values ?? [], context);
+            return await updateRange(spreadsheetId, range, values ?? [], context.matchedConfig);
         } catch (error) {
-            if (error instanceof RuntimeError) {
-                throw error;
-            }
-            if (error instanceof Error) {
-                throw new RuntimeError("ERROR_UPDATING_SHEETS_RANGE", error.message);
-            }
-            throw new RuntimeError("ERROR_UPDATING_SHEETS_RANGE", "An error occurred while updating the range.");
+            handleSheetsError(error, "ERROR_UPDATING_SHEETS_RANGE", "An error occurred while updating the range.");
         }
     }
 }

@@ -1,3 +1,5 @@
+import { boundedResult } from "../result.js";
+import { handleSheetsError } from "../client.js";
 import {
     Description,
     DisplayIcon,
@@ -7,7 +9,6 @@ import {
     Identifier,
     Name,
     Parameter,
-    RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
 import { batchUpdate } from "../helpers.js";
@@ -41,15 +42,9 @@ export class SheetsBatchUpdateFunction {
         requests: Record<string, unknown>[]
     ): Promise<SheetsBatchResult> {
         try {
-            return await batchUpdate(spreadsheetId, requests ?? [], context);
+            return boundedResult(await batchUpdate(spreadsheetId, requests ?? [], context.matchedConfig));
         } catch (error) {
-            if (error instanceof RuntimeError) {
-                throw error;
-            }
-            if (error instanceof Error) {
-                throw new RuntimeError("ERROR_BATCH_UPDATING_SHEETS", error.message);
-            }
-            throw new RuntimeError("ERROR_BATCH_UPDATING_SHEETS", "An error occurred while applying the batch update.");
+            handleSheetsError(error, "ERROR_BATCH_UPDATING_SHEETS", "An error occurred while applying the batch update.");
         }
     }
 }

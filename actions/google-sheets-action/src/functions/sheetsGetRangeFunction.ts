@@ -1,3 +1,5 @@
+import { boundedResult } from "../result.js";
+import { handleSheetsError } from "../client.js";
 import {
     Description,
     DisplayIcon,
@@ -7,7 +9,6 @@ import {
     Identifier,
     Name,
     Parameter,
-    RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
 import { getRange } from "../helpers.js";
@@ -36,15 +37,9 @@ import { SheetsValueRange } from "../data_types/sheetsValueRange.js";
 export class SheetsGetRangeFunction {
     async run(context: FunctionContext, spreadsheetId: string, range: string): Promise<SheetsValueRange> {
         try {
-            return await getRange(spreadsheetId, range, context);
+            return boundedResult(await getRange(spreadsheetId, range, context.matchedConfig));
         } catch (error) {
-            if (error instanceof RuntimeError) {
-                throw error;
-            }
-            if (error instanceof Error) {
-                throw new RuntimeError("ERROR_READING_SHEETS_RANGE", error.message);
-            }
-            throw new RuntimeError("ERROR_READING_SHEETS_RANGE", "An error occurred while reading the range.");
+            handleSheetsError(error, "ERROR_READING_SHEETS_RANGE", "An error occurred while reading the range.");
         }
     }
 }

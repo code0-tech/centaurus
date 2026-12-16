@@ -1,3 +1,4 @@
+import { handleSheetsError } from "../client.js";
 import {
     Description,
     DisplayIcon,
@@ -7,7 +8,6 @@ import {
     Identifier,
     Name,
     Parameter,
-    RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
 import { appendRow } from "../helpers.js";
@@ -47,15 +47,9 @@ export class SheetsAppendRowFunction {
         values: string[]
     ): Promise<SheetsUpdateResult> {
         try {
-            return await appendRow(spreadsheetId, sheetName, values ?? [], context);
+            return await appendRow(spreadsheetId, sheetName, values ?? [], context.matchedConfig);
         } catch (error) {
-            if (error instanceof RuntimeError) {
-                throw error;
-            }
-            if (error instanceof Error) {
-                throw new RuntimeError("ERROR_APPENDING_SHEETS_ROW", error.message);
-            }
-            throw new RuntimeError("ERROR_APPENDING_SHEETS_ROW", "An error occurred while appending the row.");
+            handleSheetsError(error, "ERROR_APPENDING_SHEETS_ROW", "An error occurred while appending the row.");
         }
     }
 }

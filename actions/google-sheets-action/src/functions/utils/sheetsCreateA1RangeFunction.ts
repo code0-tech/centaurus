@@ -9,15 +9,14 @@ import {
     Signature,
 } from "@code0-tech/hercules";
 
-/**
- * Sheet names that contain anything other than letters, digits and underscores
- * must be wrapped in single quotes in A1 notation, with embedded quotes doubled.
- */
-function quoteSheetName(sheetName: string): string {
-    if (/^[A-Za-z0-9_]+$/.test(sheetName)) {
-        return sheetName;
+import { sheetReference } from "../../a1.js";
+import { handleSheetsError } from "../../client.js";
+
+function cell(column: string, row: number): string {
+    if (typeof column !== "string" || !/^[a-z]{1,3}$/i.test(column) || !Number.isSafeInteger(row) || row < 1) {
+        throw new Error("Invalid cell coordinates");
     }
-    return `'${sheetName.replace(/'/g, "''")}'`;
+    return `${column.toUpperCase()}${row}`;
 }
 
 @Identifier("sheetsCreateA1Range")
@@ -61,22 +60,22 @@ function quoteSheetName(sheetName: string): string {
     optional: true,
 })
 export class SheetsCreateA1RangeFunction {
-    run(
+    async run(
         _context: unknown,
         sheetName: string,
         startColumn: string,
         startRow: number,
         endColumn?: string,
         endRow?: number
-    ): string {
-        const start = `${startColumn.toUpperCase()}${startRow}`;
-        const prefix = `${quoteSheetName(sheetName)}!`;
-
-        if (endColumn === undefined && endRow === undefined) {
-            return `${prefix}${start}`;
+    ): Promise<string> {
+        try {
+            const name = typeof sheetName === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(sheetName) && !/^[A-Za-z]{1,3}\d+$/.test(sheetName)
+                ? sheetName : sheetReference(sheetName);
+            const start = `${name}!${cell(startColumn, startRow)}`;
+            if (endColumn == null && endRow == null) return start;
+            return `${start}:${cell(endColumn ?? startColumn, endRow ?? startRow)}`;
+        } catch (error) {
+            handleSheetsError(error, "SHEETS_INVALID_CELL", "Use column letters A to ZZZ and positive row numbers.");
         }
-
-        const end = `${(endColumn ?? startColumn).toUpperCase()}${endRow ?? startRow}`;
-        return `${prefix}${start}:${end}`;
     }
 }

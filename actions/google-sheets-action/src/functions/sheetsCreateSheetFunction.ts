@@ -1,3 +1,4 @@
+import { handleSheetsError } from "../client.js";
 import {
     Description,
     DisplayIcon,
@@ -7,7 +8,6 @@ import {
     Identifier,
     Name,
     Parameter,
-    RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
 import { createSheet } from "../helpers.js";
@@ -36,15 +36,9 @@ import { SheetsSheet } from "../data_types/sheetsSheet.js";
 export class SheetsCreateSheetFunction {
     async run(context: FunctionContext, spreadsheetId: string, title: string): Promise<SheetsSheet> {
         try {
-            return await createSheet(spreadsheetId, title, context);
+            return await createSheet(spreadsheetId, title, context.matchedConfig);
         } catch (error) {
-            if (error instanceof RuntimeError) {
-                throw error;
-            }
-            if (error instanceof Error) {
-                throw new RuntimeError("ERROR_CREATING_SHEETS_SHEET", error.message);
-            }
-            throw new RuntimeError("ERROR_CREATING_SHEETS_SHEET", "An error occurred while creating the sheet.");
+            handleSheetsError(error, "ERROR_CREATING_SHEETS_SHEET", "An error occurred while creating the sheet.");
         }
     }
 }

@@ -1,3 +1,4 @@
+import { boundedResult } from "../../result.js";
 import {
     Description,
     DisplayIcon,
@@ -8,6 +9,7 @@ import {
     Parameter,
     Signature,
 } from "@code0-tech/hercules";
+import { handleSheetsError } from "../../client.js";
 import { SheetsValueRange, SheetsValueRangeSchema } from "../../data_types/sheetsValueRange.js";
 
 @Identifier("sheetsCreateValueRange")
@@ -38,11 +40,15 @@ import { SheetsValueRange, SheetsValueRangeSchema } from "../../data_types/sheet
     optional: true,
 })
 export class SheetsCreateValueRangeFunction {
-    run(_context: unknown, range: string, values: string[][], majorDimension?: string): SheetsValueRange {
-        return SheetsValueRangeSchema.parse({
-            range,
-            majorDimension: majorDimension === "COLUMNS" ? "COLUMNS" : "ROWS",
-            values: values ?? [],
-        });
+    async run(_context: unknown, range: string, values: string[][], majorDimension?: string): Promise<SheetsValueRange> {
+        try {
+            return boundedResult(SheetsValueRangeSchema.parse({
+                range,
+                majorDimension: majorDimension === "COLUMNS" ? "COLUMNS" : "ROWS",
+                values: values ?? [],
+            }));
+        } catch (error) {
+            handleSheetsError(error, "SHEETS_INVALID_VALUES", "Provide a range and a list of rows of text values.");
+        }
     }
 }

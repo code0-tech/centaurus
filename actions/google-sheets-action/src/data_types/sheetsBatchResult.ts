@@ -4,7 +4,7 @@ import { z } from "zod";
 export const SheetsBatchResultSchema = z.object({
     spreadsheetId: z.string().describe("The id of the spreadsheet the batch update was applied to."),
     replies: z
-        .array(z.record(z.string(), z.unknown()))
+        .array(z.looseObject({}))
         .default([])
         .describe("One reply per request, in the same order as the requests. Empty objects mark requests with no reply."),
 });

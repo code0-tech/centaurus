@@ -1,3 +1,4 @@
+import { handleSheetsError } from "../client.js";
 import {
     Description,
     DisplayIcon,
@@ -7,7 +8,6 @@ import {
     Identifier,
     Name,
     Parameter,
-    RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
 import { clearRange } from "../helpers.js";
@@ -35,15 +35,9 @@ import { clearRange } from "../helpers.js";
 export class SheetsClearRangeFunction {
     async run(context: FunctionContext, spreadsheetId: string, range: string): Promise<boolean> {
         try {
-            return await clearRange(spreadsheetId, range, context);
+            return await clearRange(spreadsheetId, range, context.matchedConfig);
         } catch (error) {
-            if (error instanceof RuntimeError) {
-                throw error;
-            }
-            if (error instanceof Error) {
-                throw new RuntimeError("ERROR_CLEARING_SHEETS_RANGE", error.message);
-            }
-            throw new RuntimeError("ERROR_CLEARING_SHEETS_RANGE", "An error occurred while clearing the range.");
+            handleSheetsError(error, "ERROR_CLEARING_SHEETS_RANGE", "An error occurred while clearing the range.");
         }
     }
 }

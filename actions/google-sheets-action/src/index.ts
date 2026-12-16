@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { Action, CodeZeroEvent } from "@code0-tech/hercules";
+import { Action, CodeZeroEvent, isExportMode } from "@code0-tech/hercules";
 
 import { SheetsValueRangeDataType } from "./data_types/sheetsValueRange.js";
 import { SheetsUpdateResultDataType } from "./data_types/sheetsUpdateResult.js";
@@ -21,10 +21,14 @@ import { SheetsCreateA1RangeFunction } from "./functions/utils/sheetsCreateA1Ran
 import { GoogleSheetsRowAdded } from "./events/googleSheetsRowAdded.js";
 import { GoogleSheetsRowUpdated } from "./events/googleSheetsRowUpdated.js";
 
-const action = new Action(
-    process.env.ACTION_ID ?? "google-sheets-action",
-    process.env.VERSION ?? "1.0.0",
-    process.env.AQUILA_URL ?? "127.0.0.1:8081",
+import { DEFAULT_SCOPES, pruneClients } from "./client.js";
+import { SheetsPoller } from "./polling.js";
+import { setTimeout as delay } from "node:timers/promises";
+
+export const action = new Action(
+    process.env.HERCULES_ACTION_ID ?? process.env.ACTION_ID ?? "google-sheets-action",
+    process.env.HERCULES_SDK_VERSION ?? process.env.VERSION ?? "1.0.0",
+    process.env.HERCULES_AQUILA_URL ?? process.env.AQUILA_URL ?? "127.0.0.1:8081",
     "code0-tech",
     "simple:googlesheets",
     "Google Sheets integration: append, read, update, look up, and clear spreadsheet rows via the Google Sheets API using service-account authentication.",
@@ -33,7 +37,6 @@ const action = new Action(
         {
             identifier: "service_account_json",
             type: "TEXT",
-            defaultValue: process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? "",
             name: [{ code: "en-US", content: "Service account JSON" }],
             description: [
                 {
@@ -48,7 +51,7 @@ const action = new Action(
             identifier: "scopes",
             type: "TEXT",
             optional: true,
-            defaultValue: "https://www.googleapis.com/auth/spreadsheets",
+            defaultValue: DEFAULT_SCOPES,
             name: [{ code: "en-US", content: "Scopes" }],
             description: [
                 {
@@ -79,30 +82,33 @@ action.registerRuntimeFunction(SheetsBatchUpdateFunction);
 action.registerRuntimeFunction(SheetsCreateValueRangeFunction);
 action.registerRuntimeFunction(SheetsCreateA1RangeFunction);
 
-action.registerEventClass(GoogleSheetsRowAdded);
-action.registerEventClass(GoogleSheetsRowUpdated);
+action.registerRuntimeEventClass(GoogleSheetsRowAdded);
+action.registerRuntimeEventClass(GoogleSheetsRowUpdated);
 
-action.on(CodeZeroEvent.connected, () => {
-    console.log("Connected to aquila");
-});
+async function connect(token: string): Promise<never> {
+    const poller = new SheetsPoller(action);
+    // Only the stream ending should reconnect. Hercules also emits errors
+    // for individual executions, and connect() resolves on a clean EOF.
+    action.on(CodeZeroEvent.error, () => console.error("Google Sheets action stream error."));
+    action.on(CodeZeroEvent.moduleUpdated, () => pruneClients(action.configs));
+    for (;;) {
+        poller.start();
+        try {
+            await action.connect(token);
+        } catch {
+            console.error("Google Sheets lost the Aquila connection. Retrying in 5 seconds.");
+        } finally {
+            poller.stop();
+            action.flows.clear();
+            action.configs.clear();
+            pruneClients(action.configs);
+        }
+        await delay(5000);
+    }
+}
 
-action.on(CodeZeroEvent.error, (error: Error) => {
-    console.error("Stream error:", error.message);
-    console.log("Attempting to reconnect in 5s...");
-    setTimeout(() => {
-        action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-            action.emit(CodeZeroEvent.error, err);
-        });
-    }, 5000);
-});
-
-action.connect(process.env.AUTH_TOKEN ?? "your_auth_token_here").catch((err: Error) => {
-    action.emit(CodeZeroEvent.error, err);
-});
-
-action.on(CodeZeroEvent.moduleUpdated, (message: any) => {
-    console.dir(message, { depth: null });
-    console.dir(action.configs.values(), { depth: null });
-});
-
-export { action };
+if (!isExportMode()) {
+    const token = process.env.HERCULES_AUTH_TOKEN ?? process.env.AUTH_TOKEN;
+    if (!token) throw new Error("Set HERCULES_AUTH_TOKEN to the Aquila service token for this action.");
+    void connect(token);
+}
