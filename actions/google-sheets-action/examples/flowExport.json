@@ -6,9 +6,16 @@
       "name": "Copy new rows to Archive",
       "type": "GoogleSheetsRowAdded",
       "definitionSource": "action.google-sheets-action",
-      "signature": "(spreadsheetId: string, sheetName: string, pollIntervalSeconds?: number): SHEETS_ROW",
+      "signature": "(serviceAccountKey: string, spreadsheetId: string, sheetName: string, pollIntervalSeconds?: number, scopes?: string): SHEETS_ROW",
       "projectSlug": "sheets-example",
       "settings": [
+        {
+          "databaseId": "8710",
+          "flowSettingId": "serviceAccountKey",
+          "value": {
+            "stringValue": "TEST_SERVICE_ACCOUNT_JSON"
+          }
+        },
         {
           "databaseId": "8711",
           "flowSettingId": "spreadsheetId",
@@ -40,6 +47,17 @@
           "runtimeFunctionId": "sheetsAppendRow",
           "definitionSource": "action.google-sheets-action",
           "parameters": [
+            {
+              "databaseId": "110",
+              "runtimeParameterId": "serviceAccountKey",
+              "value": {
+                "literalValue": {
+                  "value": {
+                    "stringValue": "TEST_SERVICE_ACCOUNT_JSON"
+                  }
+                }
+              }
+            },
             {
               "databaseId": "111",
               "runtimeParameterId": "spreadsheetId",
@@ -86,9 +104,16 @@
       "name": "Mirror edited cells",
       "type": "GoogleSheetsRowUpdated",
       "definitionSource": "action.google-sheets-action",
-      "signature": "(spreadsheetId: string, range: string, pollIntervalSeconds?: number): SHEETS_VALUE_RANGE",
+      "signature": "(serviceAccountKey: string, spreadsheetId: string, range: string, pollIntervalSeconds?: number, scopes?: string): SHEETS_VALUE_RANGE",
       "projectSlug": "sheets-example",
       "settings": [
+        {
+          "databaseId": "8720",
+          "flowSettingId": "serviceAccountKey",
+          "value": {
+            "stringValue": "TEST_SERVICE_ACCOUNT_JSON"
+          }
+        },
         {
           "databaseId": "8721",
           "flowSettingId": "spreadsheetId",
@@ -120,6 +145,17 @@
           "runtimeFunctionId": "sheetsUpdateRange",
           "definitionSource": "action.google-sheets-action",
           "parameters": [
+            {
+              "databaseId": "210",
+              "runtimeParameterId": "serviceAccountKey",
+              "value": {
+                "literalValue": {
+                  "value": {
+                    "stringValue": "TEST_SERVICE_ACCOUNT_JSON"
+                  }
+                }
+              }
+            },
             {
               "databaseId": "211",
               "runtimeParameterId": "spreadsheetId",

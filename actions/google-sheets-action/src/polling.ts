@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
-import { Action, CodeZeroEvent, PlainValue, ProjectConfiguration, RuntimeError } from "@code0-tech/hercules";
+import { Action, CodeZeroEvent, PlainValue, RuntimeError } from "@code0-tech/hercules";
 import type { ActionFlow } from "@code0-tech/tucana/aquila";
 import { toAllowedValue } from "@code0-tech/tucana/helpers";
 import { rowRange, sheetReference } from "./a1.js";
+import { SheetsClient } from "./client.js";
 import { getRange } from "./helpers.js";
 import { boundedResult } from "./result.js";
 
 interface Watch {
     projectId: bigint;
-    config: ProjectConfiguration;
+    client: SheetsClient;
     spreadsheetId: string;
     sheetName?: string;
     range: string;
@@ -23,17 +24,18 @@ function setting(flow: ActionFlow, name: string) {
     return value && toAllowedValue(value);
 }
 
-function watchFor(flow: ActionFlow, config: ProjectConfiguration): Watch | undefined {
+function watchFor(flow: ActionFlow): Watch | undefined {
     const added = flow.type === "GoogleSheetsRowAdded";
     if (!added && flow.type !== "GoogleSheetsRowUpdated") return;
     const id = setting(flow, "spreadsheetId");
     const target = setting(flow, added ? "sheetName" : "range");
     if (typeof id !== "string" || !id.trim() || typeof target !== "string" || !target.trim()) return;
+    const scopes = setting(flow, "scopes");
     const seconds = Number(setting(flow, "pollIntervalSeconds"));
     const interval = Number.isFinite(seconds) && seconds > 0 ? Math.max(10, Math.min(86400, seconds)) : 60;
     return {
         projectId: flow.projectId,
-        config,
+        client: new SheetsClient(setting(flow, "serviceAccountKey"), typeof scopes === "string" ? scopes : undefined),
         spreadsheetId: id.trim(),
         sheetName: added ? target : undefined,
         range: added ? sheetReference(target) : target,
@@ -44,8 +46,7 @@ function watchFor(flow: ActionFlow, config: ProjectConfiguration): Watch | undef
 function sameWatch(a: Watch, b: Watch) {
     return a.projectId === b.projectId && a.spreadsheetId === b.spreadsheetId &&
         a.sheetName === b.sheetName && a.range === b.range && a.interval === b.interval &&
-        a.config.findConfig("service_account_json") === b.config.findConfig("service_account_json") &&
-        a.config.findConfig("scopes") === b.config.findConfig("scopes");
+        a.client.sameCredentials(b.client);
 }
 
 export class SheetsPoller {
@@ -57,21 +58,15 @@ export class SheetsPoller {
     start() {
         this.action.on(CodeZeroEvent.flowUpdated, this.update);
         this.action.on(CodeZeroEvent.flowDeleted, this.remove);
-        this.action.on(CodeZeroEvent.moduleUpdated, this.sync);
-        this.sync();
+        for (const flow of this.action.flows.values()) this.update(flow);
     }
 
     stop() {
         this.action.off(CodeZeroEvent.flowUpdated, this.update);
         this.action.off(CodeZeroEvent.flowDeleted, this.remove);
-        this.action.off(CodeZeroEvent.moduleUpdated, this.sync);
         for (const id of this.watches.keys()) this.remove(id);
         for (const id of this.pending) this.expire(id);
     }
-
-    private readonly sync = () => {
-        for (const flow of this.action.flows.values()) this.update(flow);
-    };
 
     private readonly remove = (id: bigint) => {
         clearTimeout(this.watches.get(id)?.timer);
@@ -79,8 +74,15 @@ export class SheetsPoller {
     };
 
     private readonly update = (flow: ActionFlow) => {
-        const config = this.action.configs.get(flow.projectId);
-        const next = config && watchFor(flow, config);
+        let next: Watch | undefined;
+        try {
+            next = watchFor(flow);
+        } catch (error) {
+            // Removing or replacing a key must also stop the previous watch.
+            this.remove(flow.flowId);
+            console.error(`Invalid Google Sheets inputs for flow ${flow.flowId}.`, error instanceof RuntimeError ? error.code : "");
+            return;
+        }
         const current = this.watches.get(flow.flowId);
         if (current && next && sameWatch(current, next)) return;
         this.remove(flow.flowId);
@@ -92,7 +94,7 @@ export class SheetsPoller {
     private async poll(id: bigint, watch: Watch) {
         const current = () => this.watches.get(id) === watch;
         try {
-            const range = await getRange(watch.spreadsheetId, watch.range, watch.config);
+            const range = await getRange(watch.spreadsheetId, watch.range, watch.client);
             if (!current()) return;
             if (watch.sheetName === undefined) {
                 const digest = createHash("sha256").update(JSON.stringify(range.values)).digest("hex");

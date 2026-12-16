@@ -21,7 +21,6 @@ import { SheetsCreateA1RangeFunction } from "./functions/utils/sheetsCreateA1Ran
 import { GoogleSheetsRowAdded } from "./events/googleSheetsRowAdded.js";
 import { GoogleSheetsRowUpdated } from "./events/googleSheetsRowUpdated.js";
 
-import { DEFAULT_SCOPES, pruneClients } from "./client.js";
 import { SheetsPoller } from "./polling.js";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -33,36 +32,7 @@ export const action = new Action(
     "simple:googlesheets",
     "Google Sheets integration: append, read, update, look up, and clear spreadsheet rows via the Google Sheets API using service-account authentication.",
     [{ code: "en-US", content: "Google Sheets" }],
-    [
-        {
-            identifier: "service_account_json",
-            type: "TEXT",
-            name: [{ code: "en-US", content: "Service account JSON" }],
-            description: [
-                {
-                    code: "en-US",
-                    content:
-                        "The service-account key JSON used to authenticate with the Google Sheets API. The spreadsheets to operate on must be shared with the service account's email.",
-                },
-            ],
-            linkedDataTypes: ["TEXT"],
-        },
-        {
-            identifier: "scopes",
-            type: "TEXT",
-            optional: true,
-            defaultValue: DEFAULT_SCOPES,
-            name: [{ code: "en-US", content: "Scopes" }],
-            description: [
-                {
-                    code: "en-US",
-                    content:
-                        "The OAuth scopes to request, separated by spaces or commas. Defaults to https://www.googleapis.com/auth/spreadsheets.",
-                },
-            ],
-            linkedDataTypes: ["TEXT"],
-        },
-    ]
+    []
 );
 
 action.registerDataTypeClass(SheetsValueRangeDataType);
@@ -90,7 +60,6 @@ async function connect(token: string): Promise<never> {
     // Only the stream ending should reconnect. Hercules also emits errors
     // for individual executions, and connect() resolves on a clean EOF.
     action.on(CodeZeroEvent.error, () => console.error("Google Sheets action stream error."));
-    action.on(CodeZeroEvent.moduleUpdated, () => pruneClients(action.configs));
     for (;;) {
         poller.start();
         try {
@@ -100,8 +69,6 @@ async function connect(token: string): Promise<never> {
         } finally {
             poller.stop();
             action.flows.clear();
-            action.configs.clear();
-            pruneClients(action.configs);
         }
         await delay(5000);
     }

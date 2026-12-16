@@ -1,5 +1,6 @@
 import { boundedResult } from "../result.js";
-import { handleSheetsError } from "../client.js";
+import { SheetsClient, handleSheetsError } from "../client.js";
+import { serviceAccountParameter, scopesParameter } from "../credentials.js";
 import {
     Description,
     DisplayIcon,
@@ -16,7 +17,9 @@ import { SheetsRow } from "../data_types/sheetsRow.js";
 
 @Identifier("sheetsLookupRow")
 @DisplayIcon("simple:googlesheets")
-@Signature("(spreadsheetId: string, sheetName: string, column: string, value: string): SHEETS_ROW")
+@Signature(
+    "(serviceAccountKey: string, spreadsheetId: string, sheetName: string, column: string, value: string, scopes?: string): SHEETS_ROW"
+)
 @Name({ code: "en-US", content: "Lookup row" })
 @DisplayMessage({ code: "en-US", content: "Lookup ${value} in ${sheetName}" })
 @Documentation({
@@ -25,6 +28,7 @@ import { SheetsRow } from "../data_types/sheetsRow.js";
         "Returns the first row in a sheet whose cell in the given column equals `value`. The returned row carries `matched: false` and a null `rowNumber` when nothing matches. `column` may be an A1 column letter (e.g. B) or a 1-based index.",
 })
 @Description({ code: "en-US", content: "Finds the first row where a column equals a value." })
+@Parameter(serviceAccountParameter)
 @Parameter({
     runtimeName: "spreadsheetId",
     name: [{ code: "en-US", content: "Spreadsheet ID" }],
@@ -45,16 +49,20 @@ import { SheetsRow } from "../data_types/sheetsRow.js";
     name: [{ code: "en-US", content: "Value" }],
     description: [{ code: "en-US", content: "The value to search for in the column." }],
 })
+@Parameter(scopesParameter)
 export class SheetsLookupRowFunction {
     async run(
-        context: FunctionContext,
+        _context: FunctionContext,
+        serviceAccountKey: string,
         spreadsheetId: string,
         sheetName: string,
         column: string,
-        value: string
+        value: string,
+        scopes?: string
     ): Promise<SheetsRow> {
         try {
-            return boundedResult(await lookupRow(spreadsheetId, sheetName, column, value, context.matchedConfig));
+            const client = new SheetsClient(serviceAccountKey, scopes);
+            return boundedResult(await lookupRow(spreadsheetId, sheetName, column, value, client));
         } catch (error) {
             handleSheetsError(error, "ERROR_LOOKING_UP_SHEETS_ROW", "An error occurred while looking up the row.");
         }

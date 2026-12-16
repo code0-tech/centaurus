@@ -1,5 +1,5 @@
-import { ProjectConfiguration, RuntimeError } from "@code0-tech/hercules";
-import { getSheetsHttpClient } from "./client.js";
+import { RuntimeError } from "@code0-tech/hercules";
+import type { SheetsClient } from "./client.js";
 import { columnIndex, rowRange, sheetReference } from "./a1.js";
 import { SheetsUpdateResult, SheetsUpdateResultSchema } from "./data_types/sheetsUpdateResult.js";
 import { SheetsValueRange, SheetsValueRangeSchema } from "./data_types/sheetsValueRange.js";
@@ -15,9 +15,9 @@ export async function appendRow(
     spreadsheetId: string,
     sheetName: string,
     values: string[],
-    config: ProjectConfiguration
+    client: SheetsClient
 ): Promise<SheetsUpdateResult> {
-    const http = await getSheetsHttpClient(config);
+    const http = await client.http();
     const response = await http.post(
         `/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(sheetReference(sheetName))}:append`,
         { values: [values] },
@@ -41,9 +41,9 @@ export async function updateRange(
     spreadsheetId: string,
     range: string,
     values: string[][],
-    config: ProjectConfiguration
+    client: SheetsClient
 ): Promise<SheetsUpdateResult> {
-    const http = await getSheetsHttpClient(config);
+    const http = await client.http();
     const response = await http.put(
         `/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}`,
         { range, values },
@@ -65,9 +65,9 @@ export async function updateRange(
 export async function getRange(
     spreadsheetId: string,
     range: string,
-    config: ProjectConfiguration
+    client: SheetsClient
 ): Promise<SheetsValueRange> {
-    const http = await getSheetsHttpClient(config);
+    const http = await client.http();
     const response = await http.get(
         `/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}`
     );
@@ -87,11 +87,11 @@ export async function lookupRow(
     sheetName: string,
     column: string,
     value: string,
-    config: ProjectConfiguration
+    client: SheetsClient
 ): Promise<SheetsRow> {
     const index = columnIndex(column);
     const target = sheetReference(sheetName);
-    const valueRange = await getRange(spreadsheetId, target, config);
+    const valueRange = await getRange(spreadsheetId, target, client);
     for (let rowOffset = 0; rowOffset < valueRange.values.length; rowOffset++) {
         const row = valueRange.values[rowOffset];
         if ((row[index - 1] ?? "") === value) {
@@ -122,9 +122,9 @@ export async function lookupRow(
 export async function clearRange(
     spreadsheetId: string,
     range: string,
-    config: ProjectConfiguration
+    client: SheetsClient
 ): Promise<boolean> {
-    const http = await getSheetsHttpClient(config);
+    const http = await client.http();
     await http.post(`/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}:clear`, {});
     return true;
 }
@@ -136,9 +136,9 @@ export async function clearRange(
 export async function batchUpdate(
     spreadsheetId: string,
     requests: Record<string, unknown>[],
-    config: ProjectConfiguration
+    client: SheetsClient
 ): Promise<SheetsBatchResult> {
-    const http = await getSheetsHttpClient(config);
+    const http = await client.http();
     const response = await http.post(`/${encodeURIComponent(spreadsheetId)}:batchUpdate`, { requests });
     return SheetsBatchResultSchema.parse({
         spreadsheetId: response.data?.spreadsheetId ?? spreadsheetId,
@@ -154,9 +154,9 @@ export async function batchUpdate(
 export async function createSheet(
     spreadsheetId: string,
     title: string,
-    config: ProjectConfiguration
+    client: SheetsClient
 ): Promise<SheetsSheet> {
-    const result = await batchUpdate(spreadsheetId, [{ addSheet: { properties: { title } } }], config);
+    const result = await batchUpdate(spreadsheetId, [{ addSheet: { properties: { title } } }], client);
     const properties = (result.replies[0]?.addSheet as { properties?: Record<string, any> } | undefined)
         ?.properties;
     if (!properties) {

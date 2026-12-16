@@ -8,6 +8,7 @@ import {
     Signature,
 } from "@code0-tech/hercules";
 
+import { serviceAccountSetting, scopesSetting } from "../credentials.js";
 import { pollIntervalSetting } from "../pollingSetting.js";
 
 @Identifier("GoogleSheetsRowUpdated")
@@ -20,8 +21,9 @@ import { pollIntervalSetting } from "../pollingSetting.js";
 })
 @DisplayMessage({ code: "en-US", content: "Row updated in ${range}" })
 @Signature(
-    "(spreadsheetId: string, range: string, pollIntervalSeconds?: number): SHEETS_VALUE_RANGE"
+    "(serviceAccountKey: string, spreadsheetId: string, range: string, pollIntervalSeconds?: number, scopes?: string): SHEETS_VALUE_RANGE"
 )
+@EventSetting(serviceAccountSetting)
 @EventSetting({
     identifier: "spreadsheetId",
     linkedDataTypeIdentifiers: ["TEXT"],
@@ -35,4 +37,5 @@ import { pollIntervalSetting } from "../pollingSetting.js";
     description: [{ code: "en-US", content: "The range to watch, in A1 notation, e.g. Sheet1!A1:C100." }],
 })
 @EventSetting(pollIntervalSetting)
+@EventSetting(scopesSetting)
 export class GoogleSheetsRowUpdated {}

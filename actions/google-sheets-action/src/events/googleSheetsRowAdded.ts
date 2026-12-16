@@ -8,6 +8,7 @@ import {
     Signature,
 } from "@code0-tech/hercules";
 
+import { serviceAccountSetting, scopesSetting } from "../credentials.js";
 import { pollIntervalSetting } from "../pollingSetting.js";
 
 @Identifier("GoogleSheetsRowAdded")
@@ -19,8 +20,9 @@ import { pollIntervalSetting } from "../pollingSetting.js";
 })
 @DisplayMessage({ code: "en-US", content: "Row added to ${sheetName}" })
 @Signature(
-    "(spreadsheetId: string, sheetName: string, pollIntervalSeconds?: number): SHEETS_ROW"
+    "(serviceAccountKey: string, spreadsheetId: string, sheetName: string, pollIntervalSeconds?: number, scopes?: string): SHEETS_ROW"
 )
+@EventSetting(serviceAccountSetting)
 @EventSetting({
     identifier: "spreadsheetId",
     linkedDataTypeIdentifiers: ["TEXT"],
@@ -34,4 +36,5 @@ import { pollIntervalSetting } from "../pollingSetting.js";
     description: [{ code: "en-US", content: "The name of the sheet (tab) to watch, e.g. Sheet1." }],
 })
 @EventSetting(pollIntervalSetting)
+@EventSetting(scopesSetting)
 export class GoogleSheetsRowAdded {}

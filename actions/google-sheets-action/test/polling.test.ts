@@ -2,7 +2,7 @@ import "reflect-metadata";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Action, CodeZeroEvent, RuntimeError } from "@code0-tech/hercules";
 import { ActionFlow } from "@code0-tech/tucana/aquila";
-import { ModuleConfigurations } from "@code0-tech/tucana/shared";
+import { SheetsClient } from "../src/client.js";
 import { constructValue } from "@code0-tech/tucana/helpers";
 import { getRange } from "../src/helpers.js";
 import { SheetsPoller } from "../src/polling.js";
@@ -11,11 +11,17 @@ vi.mock("../src/helpers.js", () => ({ getRange: vi.fn() }));
 const read = vi.mocked(getRange);
 const range = (values: string[][]) => ({ range: "Inbox!A1:C100", majorDimension: "ROWS" as const, values });
 
-function flow(id: bigint, type = "GoogleSheetsRowAdded", projectId = 1n, tab = "Inbox") {
+function credentials(key: string) {
+    return JSON.stringify({ client_email: "test@example.invalid", private_key: key });
+}
+
+function flow(id: bigint, type = "GoogleSheetsRowAdded", tab = "Inbox", key = "test-key", scopes = "") {
     const target = type === "GoogleSheetsRowAdded" ? { sheetName: tab } : { range: tab + "!A1:C100" };
-    const settings = { spreadsheetId: "doc", ...target, pollIntervalSeconds: 10 };
+    const settings = {
+        serviceAccountKey: credentials(key), spreadsheetId: "doc", ...target, pollIntervalSeconds: 10, scopes,
+    };
     return ActionFlow.create({
-        flowId: id, projectId, type,
+        flowId: id, projectId: 1n, type,
         settings: Object.entries(settings).map(([flowSettingId, value]) => ({ flowSettingId, value: constructValue(value) })),
     });
 }
@@ -24,16 +30,6 @@ function setup() {
     const action = new Action("sheets", "1.0", "127.0.0.1:8081", "test", "simple:googlesheets", "", []);
     const fire = vi.spyOn(action, "executeFlowWithId").mockResolvedValue(null);
     const poller = new SheetsPoller(action);
-    const config = (key = "fake", ids = [1n]) => {
-        const message = ModuleConfigurations.create({
-            moduleConfigurations: ids.map(projectId => ({
-                projectId,
-                moduleConfigurations: [{ identifier: "service_account_json", value: constructValue(key) }],
-            })),
-        });
-        action.configs.update(message.moduleConfigurations);
-        action.emit(CodeZeroEvent.moduleUpdated, message);
-    };
     const upsert = (watch: ActionFlow) => {
         action.flows.set(watch.flowId, watch);
         action.emit(CodeZeroEvent.flowUpdated, watch);
@@ -43,7 +39,7 @@ function setup() {
         action.emit(CodeZeroEvent.flowDeleted, id);
     };
     poller.start();
-    return { action, config, upsert, remove, fire, poller };
+    return { action, upsert, remove, fire, poller };
 }
 
 beforeEach(() => {
@@ -59,18 +55,15 @@ afterEach(() => {
 const tick = (ms = 10_000) => vi.advanceTimersByTimeAsync(ms);
 
 describe("Sheets polling", () => {
-    it("waits for config, skips the baseline and blank gaps, and numbers multiple appends after a clear", async () => {
-        const { upsert, config, fire, poller } = setup();
+    it("polls without project configuration, skips blank gaps and numbers multiple appends after a clear", async () => {
+        const { upsert, fire, poller } = setup();
         const rows = [["old"], [], ["first", "new"], ["second"]];
         read.mockResolvedValueOnce(range([["old"]])).mockResolvedValueOnce(range(rows))
             .mockResolvedValueOnce(range(rows)).mockResolvedValueOnce(range([])).mockResolvedValue(range([["after clear"]]));
         upsert(flow(1n));
-        expect(read).not.toHaveBeenCalled();
-        config();
         await tick(9999);
-        expect(read).toHaveBeenCalledWith("doc", "'Inbox'", expect.objectContaining({ projectId: 1n }));
+        expect(read).toHaveBeenCalledWith("doc", "'Inbox'", expect.any(SheetsClient));
         expect(fire).not.toHaveBeenCalled();
-        config();
         upsert(flow(1n));
         await tick(1);
         expect(fire.mock.calls.map(([, id, payload]) => [id, payload])).toEqual([
@@ -85,15 +78,15 @@ describe("Sheets polling", () => {
     });
 
     it("sends a changed range or clear only to the matching flow, preserving a baseline across a failed read", async () => {
-        const { upsert, config, fire, poller } = setup();
+        const { upsert, fire, poller } = setup();
         let data = [["old"]];
-        read.mockImplementation(async (_id, _range, project) => {
-            if (project.projectId === 2n) throw new Error("account problem");
+        const other = new SheetsClient(credentials("other-key"));
+        read.mockImplementation(async (_id, _range, client) => {
+            if (client.sameCredentials(other)) throw new Error("account problem");
             return range(data);
         });
-        config("key", [1n, 2n]);
         upsert(flow(1n, "GoogleSheetsRowUpdated"));
-        upsert(flow(2n, "GoogleSheetsRowUpdated", 2n));
+        upsert(flow(2n, "GoogleSheetsRowUpdated", "Inbox", "other-key"));
         upsert(flow(3n, "another-event"));
         await tick();
         expect(read).toHaveBeenCalledTimes(4);
@@ -110,15 +103,15 @@ describe("Sheets polling", () => {
     });
 
     it("discards late reads after retargeting, credential rotation, deletion or disconnect", async () => {
-        const { config, upsert, remove, fire, poller } = setup();
+        const { upsert, remove, fire, poller } = setup();
         const late: Array<() => void> = [];
         read.mockImplementation(async () => range([]));
-        config();
         upsert(flow(1n));
         await tick(0);
         for (const change of [
-            () => upsert(flow(1n, "GoogleSheetsRowAdded", 1n, "Other")),
-            () => config("new-key"),
+            () => upsert(flow(1n, "GoogleSheetsRowAdded", "Other")),
+            () => upsert(flow(1n, "GoogleSheetsRowAdded", "Other", "new-key")),
+            () => upsert(flow(1n, "GoogleSheetsRowAdded", "Other", "new-key", "readonly")),
             () => { remove(1n); upsert(flow(1n)); },
             () => poller.stop(),
         ]) {
@@ -133,11 +126,30 @@ describe("Sheets polling", () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it("stops a watch when the key is removed or invalid and never logs the input", async () => {
+        const { upsert, fire, poller } = setup();
+        read.mockResolvedValue(range([["initial"]]));
+        upsert(flow(1n));
+        await tick(0);
+        const invalid = flow(1n);
+        invalid.settings[0].value = constructValue("secret-canary");
+        upsert(invalid);
+        const missing = flow(2n);
+        missing.settings.shift();
+        upsert(missing);
+        await tick(20_000);
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(fire).not.toHaveBeenCalled();
+        expect(console.error).toHaveBeenCalledWith(expect.any(String), "INVALID_GOOGLE_CREDENTIALS");
+        expect(console.error).toHaveBeenCalledWith(expect.any(String), "MISSING_GOOGLE_CREDENTIALS");
+        expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("secret-canary");
+        poller.stop();
+    });
+
     it("retries an unaccepted row without duplicating an already accepted row", async () => {
-        const { config, upsert, fire, poller } = setup();
+        const { upsert, fire, poller } = setup();
         read.mockResolvedValueOnce(range([])).mockResolvedValue(range([["A"], ["B"]]));
         fire.mockResolvedValueOnce(null).mockRejectedValueOnce(new RuntimeError("A-FLOW-EXECUTION-000001", "rejected"));
-        config();
         upsert(flow(7n));
         await tick(30_000);
         expect(fire.mock.calls.map(([, , payload]) => payload)).toMatchObject([
@@ -147,12 +159,11 @@ describe("Sheets polling", () => {
     });
 
     it("expires unanswered executions without replaying writes and resumes polling", async () => {
-        const { action, config, upsert, fire, poller } = setup();
+        const { action, upsert, fire, poller } = setup();
         read.mockResolvedValueOnce(range([])).mockResolvedValue(range([["one"]]));
         let reject: (error: Error) => void;
         fire.mockImplementationOnce(() => new Promise((_, no) => { reject = no; }));
         const expire = vi.spyOn(action, "resolveExecutionResponse").mockImplementation(() => reject(new Error("no reply")));
-        config();
         upsert(flow(1n));
         await tick(80_000);
         expect(expire).toHaveBeenCalledWith(fire.mock.calls[0][0], { oneofKind: undefined });

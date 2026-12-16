@@ -1,4 +1,5 @@
-import { handleSheetsError } from "../client.js";
+import { SheetsClient, handleSheetsError } from "../client.js";
+import { serviceAccountParameter, scopesParameter } from "../credentials.js";
 import {
     Description,
     DisplayIcon,
@@ -15,7 +16,9 @@ import { SheetsUpdateResult } from "../data_types/sheetsUpdateResult.js";
 
 @Identifier("sheetsAppendRow")
 @DisplayIcon("simple:googlesheets")
-@Signature("(spreadsheetId: string, sheetName: string, values: LIST<TEXT>): SHEETS_UPDATE_RESULT")
+@Signature(
+    "(serviceAccountKey: string, spreadsheetId: string, sheetName: string, values: LIST<TEXT>, scopes?: string): SHEETS_UPDATE_RESULT"
+)
 @Name({ code: "en-US", content: "Append row" })
 @DisplayMessage({ code: "en-US", content: "Append row to ${sheetName}" })
 @Documentation({
@@ -24,6 +27,7 @@ import { SheetsUpdateResult } from "../data_types/sheetsUpdateResult.js";
         "Appends a single row of values to the first table found in the given sheet, after the last row with data.",
 })
 @Description({ code: "en-US", content: "Appends a row of values to a sheet." })
+@Parameter(serviceAccountParameter)
 @Parameter({
     runtimeName: "spreadsheetId",
     name: [{ code: "en-US", content: "Spreadsheet ID" }],
@@ -39,15 +43,19 @@ import { SheetsUpdateResult } from "../data_types/sheetsUpdateResult.js";
     name: [{ code: "en-US", content: "Values" }],
     description: [{ code: "en-US", content: "The cell values of the row to append, left to right." }],
 })
+@Parameter(scopesParameter)
 export class SheetsAppendRowFunction {
     async run(
-        context: FunctionContext,
+        _context: FunctionContext,
+        serviceAccountKey: string,
         spreadsheetId: string,
         sheetName: string,
-        values: string[]
+        values: string[],
+        scopes?: string
     ): Promise<SheetsUpdateResult> {
         try {
-            return await appendRow(spreadsheetId, sheetName, values ?? [], context.matchedConfig);
+            const client = new SheetsClient(serviceAccountKey, scopes);
+            return await appendRow(spreadsheetId, sheetName, values ?? [], client);
         } catch (error) {
             handleSheetsError(error, "ERROR_APPENDING_SHEETS_ROW", "An error occurred while appending the row.");
         }
