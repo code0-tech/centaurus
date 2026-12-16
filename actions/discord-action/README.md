@@ -1,6 +1,6 @@
 # Discord Action
 
-Discord bot integration for the **Hercules** automation platform.
+Discord bot integration: send and manage messages, reactions, and roles, and react to Discord events.
 
 The action holds no credentials of its own: **every runtime function and every
 event takes the bot token it works with as its first parameter**, so one running

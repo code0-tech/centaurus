@@ -68,6 +68,18 @@ Anything beyond that belongs to the action itself and is documented in its own R
 
 Each action documents its nodes, its events, and its settings in its own folder. The full reference lives at [docs.codezero.build](https://docs.codezero.build).
 
+### Document an action in Telescopium
+
+1. Copy the [MDX template](templates/action.mdx) to `docs/<slug>.mdx` in Centaurus.
+   Drop the `-action` suffix from the folder name. For example, `actions/acme-action` becomes `docs/acme.mdx`.
+2. Fill in the title and description. Repeat the node headings and tables for each supported trigger and function.
+   Replace the prompts, remove unused sections and check the names, defaults and outputs against the code.
+   Use fictional data and keep secrets out of examples.
+3. Add the slug without the extension to `pages` in [`docs/meta.json`](docs/meta.json), for example `"acme"`.
+   Link the action in [`docs/index.mdx`](docs/index.mdx) with a relative link such as `[Acme](./acme.mdx)`.
+4. On the Telescopium preview home page, expand **Developed Actions** under **Actions**.
+   Check that both the sidebar and the **Available actions** table on the Centaurus page lead to the new page.
+
 ## Development
 
 The repository is a monorepo driven by npm scripts that run across every action.
@@ -79,6 +91,27 @@ npm run test
 ```
 
 Each action keeps its own dependencies, so you can work on one without touching the others.
+
+Building or changing an action? Read the [Action Design Guidelines](docs/action-guidelines.md) first. Step-by-step instructions for humans and coding agents live in [`.skills/`](.skills/README.md).
+
+### Generate a TypeScript action
+
+Run these commands from the repository root. Replace `acme` with your vendor.
+
+```bash
+npm run create -- acme --yes --dry-run
+npm run create -- acme --yes
+npm run add -- function sendMessage --action acme
+npm run add -- event messageCreated --action acme
+npm run lint -- acme-action
+```
+
+The preview lists planned files. The second command writes the
+[templates](scripts/action-cli/templates), registers the action in CI and
+installs its dependencies. The function creates the `ACME_MESSAGE` data type
+and the event reuses it. Keep the `@codezero:` markers when filling in the
+client, mapper and listener so future additions can update the registrations,
+tests and README.
 
 ## Community
 

@@ -1,0 +1,116 @@
+import "reflect-metadata"
+import { setTimeout as wait } from "node:timers/promises"
+import { Action, CodeZeroEvent, isExportMode } from "@code0-tech/hercules"
+
+import { SlackAppTokenDataType, SlackBotTokenDataType } from "./data_types/slackTokens.js"
+import { SlackEmbedDataType, SlackEmbedFieldDataType } from "./data_types/slackEmbed.js"
+import { SlackChannelDataType } from "./data_types/slackChannel.js"
+import { SlackFileDataType } from "./data_types/slackFile.js"
+import { SlackMessageDataType } from "./data_types/slackMessage.js"
+import { SlackReactionDataType } from "./data_types/slackReaction.js"
+import { SlackUserDataType } from "./data_types/slackUser.js"
+import { SlackAppMentionEventPayload } from "./data_types/slackAppMentionEventPayload.js"
+import { SlackChannelCreatedEventPayload } from "./data_types/slackChannelCreatedEventPayload.js"
+import { SlackMessagePostedEventPayload } from "./data_types/slackMessagePostedEventPayload.js"
+import { SlackReactionAddedEventPayload } from "./data_types/slackReactionAddedEventPayload.js"
+import { SlackSlashCommandPayload } from "./data_types/slackSlashCommandPayload.js"
+
+import { AddReactionFunction } from "./functions/addReactionFunction.js"
+import { CreateChannelFunction } from "./functions/createChannelFunction.js"
+import { DeleteMessageFunction } from "./functions/deleteMessageFunction.js"
+import { GetUserByEmailFunction } from "./functions/getUserByEmailFunction.js"
+import { InviteToChannelFunction } from "./functions/inviteToChannelFunction.js"
+import { PostMessageFunction } from "./functions/postMessageFunction.js"
+import { ReplyInThreadFunction } from "./functions/replyInThreadFunction.js"
+import { SendDirectMessageFunction } from "./functions/sendDirectMessageFunction.js"
+import { SetChannelTopicFunction } from "./functions/setChannelTopicFunction.js"
+import { UpdateMessageFunction } from "./functions/updateMessageFunction.js"
+import { UploadFileFunction } from "./functions/uploadFileFunction.js"
+
+import { SlackAppMentioned } from "./events/slackAppMentioned.js"
+import { SlackChannelCreated } from "./events/slackChannelCreated.js"
+import { SlackMessagePosted } from "./events/slackMessagePosted.js"
+import { SlackReactionAdded } from "./events/slackReactionAdded.js"
+import { SlackSlashCommand } from "./events/slackSlashCommand.js"
+import { SlackSocketManager } from "./socketMode.js"
+
+const action = new Action(
+    process.env.HERCULES_ACTION_ID ?? process.env.ACTION_ID ?? "slack-action",
+    process.env.HERCULES_SDK_VERSION ?? process.env.VERSION ?? "1.0.0",
+    process.env.HERCULES_AQUILA_URL ?? process.env.AQUILA_URL ?? "localhost:50051",
+    "code0-tech",
+    "tabler:brand-slack",
+    "Send messages and files, manage channels and start flows from Slack events and slash commands.",
+    [{ code: "en-US", content: "Slack" }],
+    []
+)
+
+action.registerDataTypeClass(SlackBotTokenDataType)
+action.registerDataTypeClass(SlackAppTokenDataType)
+action.registerDataTypeClass(SlackEmbedFieldDataType)
+action.registerDataTypeClass(SlackEmbedDataType)
+action.registerDataTypeClass(SlackChannelDataType)
+action.registerDataTypeClass(SlackFileDataType)
+action.registerDataTypeClass(SlackMessageDataType)
+action.registerDataTypeClass(SlackReactionDataType)
+action.registerDataTypeClass(SlackUserDataType)
+action.registerDataTypeClass(SlackAppMentionEventPayload)
+action.registerDataTypeClass(SlackChannelCreatedEventPayload)
+action.registerDataTypeClass(SlackMessagePostedEventPayload)
+action.registerDataTypeClass(SlackReactionAddedEventPayload)
+action.registerDataTypeClass(SlackSlashCommandPayload)
+
+action.registerRuntimeFunction(PostMessageFunction)
+action.registerRuntimeFunction(ReplyInThreadFunction)
+action.registerRuntimeFunction(UpdateMessageFunction)
+action.registerRuntimeFunction(DeleteMessageFunction)
+action.registerRuntimeFunction(AddReactionFunction)
+action.registerRuntimeFunction(SendDirectMessageFunction)
+action.registerRuntimeFunction(UploadFileFunction)
+action.registerRuntimeFunction(CreateChannelFunction)
+action.registerRuntimeFunction(InviteToChannelFunction)
+action.registerRuntimeFunction(GetUserByEmailFunction)
+action.registerRuntimeFunction(SetChannelTopicFunction)
+
+action.registerRuntimeEventClass(SlackMessagePosted)
+action.registerRuntimeEventClass(SlackAppMentioned)
+action.registerRuntimeEventClass(SlackReactionAdded)
+action.registerRuntimeEventClass(SlackChannelCreated)
+action.registerRuntimeEventClass(SlackSlashCommand)
+
+if (!isExportMode()) {
+    const sockets = new SlackSocketManager(action)
+    const authToken = process.env.HERCULES_AUTH_TOKEN ?? process.env.AUTH_TOKEN ?? ""
+    let stopping = false
+
+    // A stream can also emit errors for individual requests. Only reconnect when
+    // connect() actually returns (clean EOF) or rejects (transport failure).
+    action.on(CodeZeroEvent.error, () => console.error("Aquila reported an action error."))
+    async function runAquila() {
+        while (!stopping) {
+            try {
+                await action.connect(authToken)
+            } catch {
+                console.error("Aquila stream failed.")
+            }
+            // Aquila replays the current flows on login, without tombstones for
+            // flows that disappeared while the stream was down.
+            action.flows.clear()
+            sockets.sync()
+            console.log("Aquila stream closed, reconnecting in 5s.")
+            await wait(5000)
+        }
+    }
+
+    sockets.start()
+    void runAquila()
+
+    for (const signal of ["SIGTERM", "SIGINT"] as const) {
+        process.once(signal, () => {
+            stopping = true
+            sockets.stop().finally(() => process.exit(0))
+        })
+    }
+}
+
+export { action }

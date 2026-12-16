@@ -26,5 +26,15 @@
     "typescript": "^5.9.3",
     "vite": "^8.0.3",
     "vitest": "^4.1.10"
+  },
+  "lint": {
+    "ignore": {
+      "EVT-01": {
+        "reason": "commandName and description define the slash command the action registers; they configure the trigger, they don't filter it.",
+        "targets": [
+          "DiscordSlashCommandInvoked"
+        ]
+      }
+    }
   }
 }
