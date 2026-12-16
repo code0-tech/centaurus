@@ -1,0 +1,164 @@
+{
+  "flows": [
+    {
+      "flowId": "871",
+      "projectId": "1",
+      "name": "Copy new rows to Archive",
+      "type": "GoogleSheetsRowAdded",
+      "definitionSource": "action.google-sheets-action",
+      "signature": "(spreadsheetId: string, sheetName: string, pollIntervalSeconds?: number): SHEETS_ROW",
+      "projectSlug": "sheets-example",
+      "settings": [
+        {
+          "databaseId": "8711",
+          "flowSettingId": "spreadsheetId",
+          "value": {
+            "stringValue": "TEST_SPREADSHEET_ID"
+          }
+        },
+        {
+          "databaseId": "8712",
+          "flowSettingId": "sheetName",
+          "value": {
+            "stringValue": "Inbox"
+          }
+        },
+        {
+          "databaseId": "8713",
+          "flowSettingId": "pollIntervalSeconds",
+          "value": {
+            "numberValue": {
+              "integer": "10"
+            }
+          }
+        }
+      ],
+      "startingNodeId": "11",
+      "nodeFunctions": [
+        {
+          "databaseId": "11",
+          "runtimeFunctionId": "sheetsAppendRow",
+          "definitionSource": "action.google-sheets-action",
+          "parameters": [
+            {
+              "databaseId": "111",
+              "runtimeParameterId": "spreadsheetId",
+              "value": {
+                "literalValue": {
+                  "value": {
+                    "stringValue": "TEST_SPREADSHEET_ID"
+                  }
+                }
+              }
+            },
+            {
+              "databaseId": "112",
+              "runtimeParameterId": "sheetName",
+              "value": {
+                "literalValue": {
+                  "value": {
+                    "stringValue": "Archive"
+                  }
+                }
+              }
+            },
+            {
+              "databaseId": "113",
+              "runtimeParameterId": "values",
+              "value": {
+                "referenceValue": {
+                  "flowInput": {},
+                  "paths": [
+                    {
+                      "path": "values"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "flowId": "872",
+      "projectId": "1",
+      "name": "Mirror edited cells",
+      "type": "GoogleSheetsRowUpdated",
+      "definitionSource": "action.google-sheets-action",
+      "signature": "(spreadsheetId: string, range: string, pollIntervalSeconds?: number): SHEETS_VALUE_RANGE",
+      "projectSlug": "sheets-example",
+      "settings": [
+        {
+          "databaseId": "8721",
+          "flowSettingId": "spreadsheetId",
+          "value": {
+            "stringValue": "TEST_SPREADSHEET_ID"
+          }
+        },
+        {
+          "databaseId": "8722",
+          "flowSettingId": "range",
+          "value": {
+            "stringValue": "Inbox!A1:B2"
+          }
+        },
+        {
+          "databaseId": "8723",
+          "flowSettingId": "pollIntervalSeconds",
+          "value": {
+            "numberValue": {
+              "integer": "10"
+            }
+          }
+        }
+      ],
+      "startingNodeId": "21",
+      "nodeFunctions": [
+        {
+          "databaseId": "21",
+          "runtimeFunctionId": "sheetsUpdateRange",
+          "definitionSource": "action.google-sheets-action",
+          "parameters": [
+            {
+              "databaseId": "211",
+              "runtimeParameterId": "spreadsheetId",
+              "value": {
+                "literalValue": {
+                  "value": {
+                    "stringValue": "TEST_SPREADSHEET_ID"
+                  }
+                }
+              }
+            },
+            {
+              "databaseId": "212",
+              "runtimeParameterId": "range",
+              "value": {
+                "literalValue": {
+                  "value": {
+                    "stringValue": "Mirror!A1:B2"
+                  }
+                }
+              }
+            },
+            {
+              "databaseId": "213",
+              "runtimeParameterId": "values",
+              "value": {
+                "referenceValue": {
+                  "flowInput": {},
+                  "paths": [
+                    {
+                      "path": "values"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,62 +1,95 @@
-# Google Sheets Action
+# Google Sheets
 
-Google Sheets integration for the **Hercules** automation platform.
+Google Sheets integration: append, read, update, look up, and clear spreadsheet rows via the Google Sheets API using service-account authentication.
 
-Append, read, update, look up, and clear spreadsheet rows — a universal
-"dump this somewhere I can see it" sink and a lightweight database for
-non-technical users.
+## Setup
+
+1. Enable the Google Sheets API in your Google Cloud project and create a service account.
+2. Share a test spreadsheet with its email. Grant Viewer access for reads or Editor access for writes.
+3. Set the following values in the project's Aquila configuration. Keep the key out of flow inputs and container images.
+
+| Configuration | Value |
+| --- | --- |
+| `service_account_json` | Required. Service-account key JSON with `client_email` and `private_key`. |
+| `scopes` | Optional. Space- or comma-separated OAuth scopes. Defaults to `https://www.googleapis.com/auth/spreadsheets`. |
+
+Use the ID between `/d/` and `/edit` in the spreadsheet URL.
+Supply tab names as plain text, including any spaces or apostrophes.
+For a `range` input, use [A1 notation](https://developers.google.com/workspace/sheets/api/guides/concepts#cell)
+or the range builder.
+
+## ENV
+
+| Variable | Purpose |
+| --- | --- |
+| `HERCULES_AUTH_TOKEN` | Required. Aquila service token for this action. |
+| `HERCULES_AQUILA_URL` | Aquila host and port. Defaults to `127.0.0.1:8081`. |
+| `HERCULES_ACTION_ID` | Registered action identifier. Defaults to `google-sheets-action`. |
+| `HERCULES_SDK_VERSION` | Version advertised to Aquila. Defaults to `1.0.0`. |
+
+Run `corepack npm ci`, `corepack npm run build` and `corepack npm start` in this directory.
 
 ## Functions
 
-| Function | Description |
-|----------|-------------|
-| `sheetsAppendRow` | Append a single row to a sheet. |
-| `sheetsUpdateRange` | Overwrite the values of a range (A1 notation). |
-| `sheetsGetRange` | Read the values of a range (A1 notation). |
-| `sheetsLookupRow` | Find the first row where a column equals a value. |
-| `sheetsClearRange` | Clear the values of a range, keeping formatting. |
-| `sheetsCreateSheet` | Add a new sheet (tab) to a spreadsheet. |
-| `sheetsBatchUpdate` | Apply a list of raw Sheets API requests in one call. |
+| Function | Result |
+| --- | --- |
+| `sheetsAppendRow` | Appends one list of cells to a tab and returns the write counts. |
+| `sheetsUpdateRange` | Writes a list of rows to an A1 range and returns the write counts. |
+| `sheetsGetRange` | Reads the displayed values as rows of text. |
+| `sheetsLookupRow` | Finds the first exact match in a column (B or 2). A miss returns `matched: false` and a null row number. |
+| `sheetsClearRange` | Clears cell values, keeps formatting and returns true. |
+| `sheetsCreateSheet` | Creates a tab and returns its grid properties. |
+| `sheetsBatchUpdate` | Sends a list of Sheets API request objects and returns their replies in order. |
+| `sheetsCreateValueRange` | Combines an A1 range, rows and an optional dimension into a value range. |
+| `sheetsCreateA1Range` | Builds an A1 reference from a tab name, column letters and 1-based row numbers. |
 
-### Utilities
-
-| Function | Description |
-|----------|-------------|
-| `sheetsCreateValueRange` | Build a `SHEETS_VALUE_RANGE` from a range and rows. |
-| `sheetsCreateA1Range` | Build an A1-notation range string (quotes sheet names as needed). |
+Append and update use `USER_ENTERED`. Sheets interprets formulas and can convert text to numbers or dates.
+Use trusted input or escape text that should remain literal.
+Keep ranges small. Reads are capped at 8 MiB of HTTP response data and encoded results at 960 KiB.
 
 ## Events
 
-The Google Sheets API has no push webhooks, so both triggers **poll** on a cron
-schedule (they build on the shared `CRON` runtime flow type).
+| Trigger | Required settings | Payload |
+| --- | --- | --- |
+| `GoogleSheetsRowAdded` | `spreadsheetId`, `sheetName` | One `SHEETS_ROW` per nonempty row beyond the previous end of the tab. |
+| `GoogleSheetsRowUpdated` | `spreadsheetId`, `range` | The current `SHEETS_VALUE_RANGE` when its displayed values change, including clears. |
 
-| Event | Settings | Fires when |
-|-------|----------|------------|
-| `GoogleSheetsRowAdded` | `spreadsheetId`, `sheetName` | A new row is appended to the watched sheet. |
-| `GoogleSheetsRowUpdated` | `spreadsheetId`, `range` | A cell or row in the watched range changes. |
+Each flow reads once on activation to establish a baseline. Set `pollIntervalSeconds` to change the delay between
+polls (default 60 seconds, minimum 10, maximum 86400). Each watch makes one read per poll.
+Check [Sheets quotas](https://developers.google.com/workspace/sheets/api/limits) before adding many watches.
 
-## Configuration
+Checkpoints live in memory. Restarting or reconnecting, changing the watch or rotating the key starts a fresh baseline.
+Changes that revert between polls are invisible. Inserting a row in the middle or deleting and appending between
+polls can change which row appears at the end. Use an append-only tab for the added-row trigger.
 
-| Config | Required | Description |
-|--------|----------|-------------|
-| `service_account_json` | yes | Service-account key JSON. The spreadsheets must be shared with the service account's email. |
-| `scopes` | no | OAuth scopes, separated by spaces or commas. Defaults to `https://www.googleapis.com/auth/spreadsheets`. |
+### Example flows
 
-The `service_account_json` config default is backed by the
-`GOOGLE_SERVICE_ACCOUNT_JSON` environment variable when set.
+[flowExport.json](examples/flowExport.json) contains two flows for static Aquila. In a separate test spreadsheet
+create tabs named `Inbox`, `Archive` and `Mirror`. Replace `TEST_SPREADSHEET_ID` throughout the file and use project 1
+or change both project IDs. Load the file as the static flow export in an isolated runtime.
 
-Authentication uses service-account (JWT) credentials via the official
-[`google-auth-library`](https://www.npmjs.com/package/google-auth-library); API
-calls go to the Google Sheets REST API with
-[`axios`](https://www.npmjs.com/package/axios).
+Some static Aquila versions send project settings only after the first action result. Once the action and Taurus
+are connected, run this local range builder once against the isolated test broker, adjusting the port if necessary.
+
+```sh
+node examples/initial-read.mjs | nats --server nats://127.0.0.1:4222 pub "execution.$(uuidgen)" --force-stdin
+```
+
+Wait for the first poll, then try these changes.
+
+- Append `["T-87", "Open"]` to `Inbox`. Flow 871 passes the new row's `values` to `sheetsAppendRow` on `Archive`.
+- Edit `Inbox!B2`. Flow 872 copies the displayed values of `Inbox!A1:B2` to `Mirror!A1:B2`.
+
+Keep the destinations separate from the watched cells to avoid a loop. A trigger waits up to 60 seconds for
+each flow result before continuing. Static Aquila may omit results, so further rows can take an extra minute each.
 
 ## Data types
 
-| Identifier | Description |
-|------------|-------------|
-| `SHEETS_VALUE_RANGE` | A range and its cell values (`range`, `majorDimension`, `values`). |
-| `SHEETS_UPDATE_RESULT` | The result of a write (`updatedRange`, `updatedRows`, `updatedColumns`, `updatedCells`). |
-| `SHEETS_BATCH_RESULT` | The replies of a `batchUpdate`. |
-| `SHEETS_ROW` | A single row (`rowNumber`, `matched`, `values`). |
-| `SHEETS_SHEET` | A sheet (tab) and its grid properties. |
-| `SHEETS_SPREADSHEET_META` | Spreadsheet metadata and its sheets. |
+| Identifier | Contents |
+| --- | --- |
+| `SHEETS_VALUE_RANGE` | A1 range, major dimension and nested lists of cell text. |
+| `SHEETS_UPDATE_RESULT` | Updated range and counts of rows, columns and cells. |
+| `SHEETS_BATCH_RESULT` | Spreadsheet ID and batch replies. |
+| `SHEETS_ROW` | Spreadsheet ID, range, row number, match flag and cell values. |
+| `SHEETS_SHEET` | Tab ID, title, index, type and grid dimensions. |
+| `SHEETS_SPREADSHEET_META` | Spreadsheet metadata and its tabs. |
