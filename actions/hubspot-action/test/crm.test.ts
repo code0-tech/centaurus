@@ -26,6 +26,13 @@ afterEach(() => {
 });
 
 describe("contact lookup", () => {
+    it("rejects a contact without properties instead of returning a fabricated empty map", async () => {
+        getById.mockResolvedValue({ id: "42" });
+        await expect(getContactByEmail("lead@example.org", "local")).rejects.toMatchObject({
+            code: "ERROR_SEARCHING_HUBSPOT_CONTACT",
+        });
+    });
+
     it("reads by email even while the search index is empty", async () => {
         const email = "new+lead@example.org";
         search.mockResolvedValue({ total: 0, results: [] });
@@ -40,6 +47,36 @@ describe("contact lookup", () => {
         await expect(getContactByEmail("missing@example.org", "local")).rejects.toMatchObject({
             code: "HUBSPOT_CONTACT_NOT_FOUND",
         });
+    });
+});
+
+describe("CRM search responses", () => {
+    it.each([{ total: 3 }, { results: [] }, { total: 2, results: null }])(
+        "rejects an incomplete page %j instead of reporting an empty search",
+        async (page) => {
+            search.mockResolvedValue(page);
+            await expect(searchObjects("contacts", [], "lead", undefined, undefined, "local"))
+                .rejects.toMatchObject({ code: "ERROR_SEARCHING_HUBSPOT_OBJECTS" });
+        },
+    );
+
+    it("distinguishes a valid empty result from a failed response", async () => {
+        search.mockResolvedValue({ total: 0, results: [] });
+        await expect(searchObjects("contacts", [], "lead", undefined, undefined, "local"))
+            .resolves.toEqual({ total: 0, results: [] });
+    });
+
+    it("rejects an empty search and more than six AND filters before making a request", async () => {
+        const filter = { propertyName: "email", operator: "HAS_PROPERTY" } as const;
+        const options = [undefined, undefined, "local"] as const;
+        await expect(searchObjects("contacts", [], "   ", ...options))
+            .rejects.toMatchObject({ code: "HUBSPOT_INVALID_SEARCH_FILTER" });
+        await expect(searchObjects("contacts", Array(7).fill(filter), undefined, ...options))
+            .rejects.toMatchObject({ code: "HUBSPOT_INVALID_SEARCH_FILTER" });
+        expect(search).not.toHaveBeenCalled();
+        search.mockResolvedValue({ total: 0, results: [] });
+        await searchObjects("contacts", Array(6).fill(filter), undefined, ...options);
+        expect(search).toHaveBeenCalledTimes(1);
     });
 });
 

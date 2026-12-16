@@ -86,7 +86,7 @@ function toPlainObject(obj: {
 }) {
     return {
         id: obj.id,
-        properties: obj.properties ?? {},
+        properties: obj.properties,
         createdAt: obj.createdAt ? new Date(obj.createdAt).toISOString() : null,
         updatedAt: obj.updatedAt ? new Date(obj.updatedAt).toISOString() : null,
         archived: obj.archived ?? null,
@@ -316,6 +316,10 @@ export async function searchObjects(
     limit: number | undefined,
     accessToken: string
 ): Promise<HubSpotSearchResult> {
+    // All filters use AND, so splitting them across groups would change the search.
+    if (filters && filters.length > 6) {
+        throw new RuntimeError("HUBSPOT_INVALID_SEARCH_FILTER", "Use at most six filters in one HubSpot search group.");
+    }
     const parsedFilters: HubSpotSearchFilter[] = [];
     for (const filter of filters ?? []) {
         const parsed = HubSpotSearchFilterSchema.safeParse(filter);
@@ -327,7 +331,7 @@ export async function searchObjects(
         }
         parsedFilters.push(parsed.data);
     }
-    if (parsedFilters.length === 0 && !query) {
+    if (parsedFilters.length === 0 && !query?.trim()) {
         throw new RuntimeError("HUBSPOT_INVALID_SEARCH_FILTER", "Provide at least one filter or a query.");
     }
     const searchRequest: any = {
@@ -335,15 +339,15 @@ export async function searchObjects(
         // The CRM search API returns at most 200 results per page.
         limit: Math.min(Math.max(Math.trunc(limit ?? 25), 1), 200),
     };
-    if (query) searchRequest.query = query;
+    if (query?.trim()) searchRequest.query = query;
     if (properties && properties.length) searchRequest.properties = properties;
 
     const client = getClient(accessToken);
     try {
         const res = await client.crm.objects.searchApi.doSearch(objectType, searchRequest);
         return HubSpotSearchResultSchema.parse({
-            total: res.total ?? res.results?.length ?? 0,
-            results: (res.results ?? []).map(toPlainObject),
+            total: res.total,
+            results: res.results.map(toPlainObject),
         });
     } catch (error) {
         handleHubSpotError(error, "ERROR_SEARCHING_HUBSPOT_OBJECTS");

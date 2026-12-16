@@ -27,9 +27,10 @@ flow needs, for example `{"formId":"trial","properties":{"email":"lead@example.o
 The REST action checks the [HubSpot signature](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/request-validation)
 against the original request body before starting a flow. It prefers v3 and
 rejects timestamps outside a five-minute window. It also supports v1 and v2,
-which do not include a timestamp. Reject duplicate deliveries in the flow
-before performing writes. Include the portal, subscription and event details
-in a deduplication key.
+which do not include a timestamp. HubSpot [retries CRM event deliveries](https://developers.hubspot.com/docs/api-reference/legacy/webhooks/guide)
+if it gets no response within five seconds. Use the REST response node to
+acknowledge a batch promptly. Deduplicate deliveries before performing writes
+using the portal, subscription and event details.
 
 The trigger exposes the parsed `payload` and signed `raw_body`.
 `hubspotVerifyWebhookSignature` can recheck the unchanged trigger input.
@@ -82,7 +83,8 @@ Use internal HubSpot names in `properties`. The action sends text, numbers
 and booleans as strings. Explicit node arguments take precedence over
 duplicate keys. A JSON object string is also accepted at runtime.
 
-Search combines filters with AND and returns one page of up to 200 records
+Search combines [up to six filters](https://developers.hubspot.com/docs/api/crm/search)
+with AND and returns one page of up to 200 records
 (default 25). Use `values` for `IN` and `NOT_IN`, both `value` and
 `highValue` for `BETWEEN`, and no operand for `HAS_PROPERTY` or
 `NOT_HAS_PROPERTY`. Other operators require `value`.
