@@ -16,8 +16,8 @@ fingerprint with the administrator over a trusted channel. Enter these settings 
 | Host (`SFTP_HOST`) | Yes | Hostname or IP address, such as `sftp.example.com`. |
 | Port (`SFTP_PORT`) | No | Port from 1 to 65535. Defaults to 22. |
 | Username (`SFTP_USERNAME`) | Yes | The account name on the server. |
-| Password (`SFTP_PASSWORD`) | No | The account password, including any surrounding spaces. Defaults to an empty password. |
-| SSH host key fingerprint (`SFTP_HOST_FINGERPRINT`) | Yes | The complete OpenSSH fingerprint beginning with `SHA256:`. |
+| Password (`SFTP_PASSWORD`) | No | The password, including any surrounding spaces. Defaults to an empty string. |
+| SSH host key fingerprint (`SFTP_HOST_FINGERPRINT`) | Yes | The full OpenSSH fingerprint starting with `SHA256:`. |
 
 The action supports password authentication only. If the host key changes, the action returns
 `SFTP_HOST_KEY_MISMATCH` before sending the password. Verify the new key before updating the fingerprint.
@@ -71,5 +71,5 @@ unknown) and `kind` (one of `file`, `directory`, `symlink` or `other`).
 Copy a UTF-8 report between two existing directories on the same server.
 
 1. Start a manual flow and set **Read File** to `inbox/report.csv`.
-2. Connect **Write File** to **Read File**. Set **Path** to `outbox/report.csv` and **Content** to the output of **Read File**.
-3. Run the flow. Read back `outbox/report.csv` and compare it with the original. Running the flow again replaces the copy.
+2. Add **Write File**. Set **Path** to `outbox/report.csv` and **Content** to the output of **Read File**.
+3. Run the flow and compare `outbox/report.csv` with the original. Each run replaces the copy.
