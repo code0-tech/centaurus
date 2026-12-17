@@ -1,0 +1,235 @@
+---
+title: Airtable
+description: Watch tables for changes and read or write records in an Airtable base.
+---
+
+Use a trigger to follow edits, or call a function to work with records on demand. A record’s `fields` object
+uses column names as keys. Empty cells can be missing, so check that a key exists before reading it.
+
+## Configuration and credentials
+
+Create an [Airtable personal access token](https://airtable.com/create/tokens) and grant it access to the target
+bases. Use `data.records:read` for triggers and reads, `data.records:write` for changes and `schema.bases:read`
+to list bases or inspect tables.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `api_token` | No | Default token in the project's Airtable configuration. |
+| `endpoint_url` | No | Trusted project API root including `/v0`. Defaults to `https://api.airtable.com/v0`. |
+| `apiToken` | On API nodes | Enter a token for direct access to Airtable or leave empty to use both project settings. |
+| `AIRTABLE_POLL_INTERVAL_SECONDS` | No | Polling interval on the action host. Defaults to 60 seconds, minimum 10. |
+
+A custom endpoint receives the project token. Use HTTPS except for local loopback tests. The three field, sort
+and attachment builders work without credentials.
+
+## Triggers
+
+Polling starts when the flow subscribes. It skips older changes and the flow’s own writes on the same action
+instance. Other flows can still see those writes.
+
+### Airtable record created
+
+`AirtableRecordCreated` starts once for each new record. If it changes before the first poll, only the creation
+is reported. The flow receives `AIRTABLE_RECORD`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+
+### Airtable record updated
+
+`AirtableRecordUpdated` starts when a watched value changes. Computed fields alone do not count. Watch the
+inputs of a formula instead. The flow receives `AIRTABLE_RECORD`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+| Watched fields (`watchedFields`) | Optional text. Comma-separated names. Empty watches all editable fields. |
+
+## Functions
+
+On `AIRTABLE_RESULT_TOO_LARGE`, narrow the filter or lower `maxRecords` to fit the 1 MiB message limit. Check
+for saved changes before retrying a write.
+
+### Create record
+
+`airtableCreateRecord` inserts one record. Returns `AIRTABLE_RECORD`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+| `fields` | Required `AIRTABLE_FIELD_MAP` or JSON object text. |
+| Convert values (`typecast`) | Optional boolean. Defaults to true. Lets Airtable convert values. |
+
+### Create records
+
+`airtableCreateRecords` inserts records in batches of 10. Earlier batches can succeed if a later one fails.
+Returns `AIRTABLE_RECORD_LIST`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+| `records` | Required list of field maps or JSON array text. |
+| Convert values (`typecast`) | Optional boolean. Defaults to true. Lets Airtable convert values. |
+
+### Get record
+
+`airtableGetRecord` reads one record by ID. Returns `AIRTABLE_RECORD`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+| Record ID (`recordId`) | Required text. Record ID starting with `rec`. |
+
+### Update record
+
+`airtableUpdateRecord` changes the supplied cells and keeps the others unless you enable replacement. Returns
+`AIRTABLE_RECORD`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+| Record ID (`recordId`) | Required text. Record ID starting with `rec`. |
+| `fields` | Required `AIRTABLE_FIELD_MAP` or JSON object text. |
+| `replace` | Optional boolean. Defaults to false. True clears omitted fields. |
+| Convert values (`typecast`) | Optional boolean. Defaults to true. Lets Airtable convert values. |
+
+### Delete record
+
+`airtableDeleteRecord` deletes the record and reports whether Airtable deleted it. Returns `boolean`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+| Record ID (`recordId`) | Required text. Record ID starting with `rec`. |
+
+### List records
+
+`airtableListRecords` follows pages until it reaches the limit or runs out of matches. Returns
+`AIRTABLE_RECORD_LIST`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+| Filter formula (`filterByFormula`) | Optional text. Airtable formula. Omit for no filter. |
+| `view` | Optional text. Restrict results to a view. |
+| `sort` | Optional `AIRTABLE_SORT[]`. Sort rules in priority order. |
+| Maximum records (`maxRecords`) | Optional number. At least 1. Defaults to 100. |
+
+### Find record
+
+`airtableFindRecord` returns the first record whose field matches the value as text. No match raises
+`AIRTABLE_RECORD_NOT_FOUND`. Returns `AIRTABLE_RECORD`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+| `field` | Required text. Field name. |
+| `value` | Required text. Value to match. |
+
+### Create or update record
+
+`airtableUpsertRecord` updates the matching record or creates one. Include the key in `fields`. Multiple matches
+fail. Returns `AIRTABLE_RECORD`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+| Table (`tableId`) | Required text. Table name or ID starting with `tbl`. |
+| Key field (`keyField`) | Required text. Field used to match records. |
+| `fields` | Required `AIRTABLE_FIELD_MAP` or JSON object text. |
+| Convert values (`typecast`) | Optional boolean. Defaults to true. Lets Airtable convert values. |
+
+### List bases
+
+`airtableListBases` lists the bases visible to the account. Returns `AIRTABLE_BASE[]`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+
+### Get tables
+
+`airtableGetTables` lists tables with their fields and views. Returns `AIRTABLE_TABLE[]`.
+
+| Input | Value |
+| --- | --- |
+| Personal access token (`apiToken`) | Required text. Leave empty for the project account. |
+| Base ID (`baseId`) | Required text. Base ID starting with `app`. |
+
+### Set Airtable field
+
+`airtableCreateFieldMap` adds or replaces one field locally. Chain calls to build a record. Returns
+`AIRTABLE_FIELD_MAP`.
+
+| Input | Value |
+| --- | --- |
+| `field` | Required text. Field name. |
+| `value` | Required text. Cell value. Use JSON array text for a list. |
+| `fields` | Optional field map or JSON object text. Defaults to an empty map. |
+
+### Create Airtable sort
+
+`airtableCreateSort` builds one sort rule for **List records**. Returns `AIRTABLE_SORT`.
+
+| Input | Value |
+| --- | --- |
+| `field` | Required text. Field name. |
+| `direction` | Optional text. `asc` (default) or `desc`. |
+
+### Add Airtable attachment
+
+`airtableAddAttachment` adds an attachment to a field map. Airtable downloads it when you write the record.
+Updating the attachment field replaces the saved list. Returns `AIRTABLE_FIELD_MAP`.
+
+| Input | Value |
+| --- | --- |
+| `field` | Required text. Field name. |
+| `url` | Required text. Public download URL. |
+| File name (`filename`) | Optional text. Override the name Airtable infers. |
+| `fields` | Optional field map or JSON object text. Defaults to an empty map. |
+
+## Output fields
+
+| Result | Fields |
+| --- | --- |
+| `AIRTABLE_RECORD` | Text `id` and `createdTime`, plus a `fields` map of cell values. |
+| `AIRTABLE_RECORD_LIST` | `records` is a list of records. An empty list means no matches. |
+| `AIRTABLE_BASE` | Text `id`, `name` and `permissionLevel`. |
+| `AIRTABLE_TABLE` | Text `id`, `name` and `primaryFieldId`, optional text `description` and lists of `fields` and `views`. |
+| `AIRTABLE_FIELD` | Text `id`, `name` and `type`, nullable text `description` and nullable object `options`. |
+| `AIRTABLE_VIEW` | Text `id`, `name` and `type`. |
+| `AIRTABLE_SORT` | Text `field` and direction `asc` or `desc`. |
+| `AIRTABLE_FIELD_MAP` | Object mapping field names to cell values. An attachment cell holds a list of objects. |
+
+An attachment has a text `url` and may include `filename`, `id` and `type` (text), plus `size`, `width` and
+`height` (numbers).
+
+## Example flow
+
+Mark new tasks as ready for review.
+
+1. Choose **Airtable record created**. Use your project token, base ID and a `Tasks` table with a text field
+   called `Status`.
+2. Connect **Update record** to the same table. Set `recordId` to the trigger’s `id` and `fields` to
+   `{"Status":"Ready"}`. Leave `replace` off.
+3. After the trigger starts listening, create a task. On the next poll, check that only its status changed.

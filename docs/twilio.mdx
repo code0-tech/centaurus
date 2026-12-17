@@ -1,0 +1,60 @@
+---
+title: Twilio
+description: Send an SMS, MMS or channel message such as WhatsApp.
+---
+
+Use Twilio to notify a recipient from a flow. Each run sends another message. The action has no incoming message
+trigger.
+
+## Configuration and credentials
+
+Get the credentials from your Twilio account and choose a sender enabled for the destination and channel. Enter
+them in the project's Twilio configuration.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `account_sid` | Yes | Account SID for the account that owns the sender. |
+| `auth_token` | Yes | Matching Twilio Auth Token for the Messages API. |
+| `from_number` | If `FromPhoneNumber` is empty | Default phone number, short code or channel address. |
+
+Missing credentials return `MISSING_TWILIO_CREDENTIALS`. Without a sender the action returns
+`MISSING_TWILIO_SENDER`.
+
+## Functions
+
+### Send message
+
+`sendMessage` submits one message. For WhatsApp, prefix both addresses with `whatsapp:`. Returns
+`TWILIO_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| To (`ToPhoneNumber`) | Required text. E.164 number or channel address. |
+| `Body` | Required text. Up to 1,600 characters. |
+| From (`FromPhoneNumber`) | Optional text. Overrides `from_number`. |
+| Media URL (`MediaUrl`) | Optional text. One media URL Twilio can fetch for MMS. |
+
+## Output fields
+
+`TWILIO_MESSAGE` describes the message when Twilio accepts the request. A status of `queued` means delivery is
+still pending. Fields can be absent or null, especially before Twilio sends the message.
+
+| Field | Value |
+| --- | --- |
+| `sid`, `account_sid`, `messaging_service_sid` | Text identifiers for the message, account and service. |
+| `from`, `to`, `body` | Sender, recipient and message text. |
+| `status`, `direction` | Text status and direction. |
+| `num_segments`, `num_media` | Counts as text. |
+| `date_created`, `date_updated`, `date_sent` | UTC dates as text. |
+| `price`, `price_unit` | Charge and currency as text. |
+| `error_code`, `error_message` | Numeric code and text explanation. |
+| `api_version`, `uri` | API version and message resource path as text. |
+
+## Example flow
+
+Send a single test notification.
+
+1. Configure a default SMS sender and start a manual flow.
+2. Add **Send message**. Replace `+12025550123` with a test number you control in **To**. Set **Body** to
+   `Your report is ready.`
+3. Run once. Look up the returned `sid` in Twilio to check delivery.

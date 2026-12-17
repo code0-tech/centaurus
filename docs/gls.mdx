@@ -1,0 +1,253 @@
+---
+title: GLS
+description: Prepare parcels, validate shipments and request shipping labels through GLS ShipIt.
+---
+
+Use the address and shipment builders to prepare data locally. **Send flex delivery shipment** books the
+shipment with GLS. Start a flow manually or from a trigger such as an order event.
+
+## Configuration and credentials
+
+Ask GLS for ShipIt API access on your shipping contract. Enter the OAuth client credentials and the contact
+linked to that contract in the project’s GLS configuration.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `client_id` | Yes | OAuth client ID from GLS. |
+| `client_secret` | Yes | Matching OAuth client secret. |
+| `contact_id` | For shipping | Text contact ID linked to a contract with API access. The initial value is empty. |
+| `default_shipper` | If no shipper is supplied | A `GLS_SHIPPER` with the sender’s address. |
+| `auth_url` | Yes | Token endpoint. Defaults to `https://api.gls-group.net/oauth2/v2/token`. |
+| `ship_it_api_url` | Yes | ShipIt base URL. Check the path before making a request. |
+
+The default ShipIt URL is `https://api.gls-group.net/shipit-farm/v1/backend/rs`. Each request appends
+`/rs/shipments` or a path below it. If your endpoint ends in `/backend/rs/shipments`, set the base to end in
+`/backend` to avoid a doubled `/rs`.
+
+## Functions
+
+Label formats are `PDF`, `PNG`, `ZEBRA`, `INTERMEC`, `DATAMAX` and `TOSHIBA`. The address and parcel tables
+below follow the function signatures. Some editors may mark their optional fields as required because the field
+metadata omits the optional flag.
+
+### Get allowed services
+
+`getAllowedServices` checks the services available between two postal codes. Returns
+`GLS_ALLOWED_SERVICES_RESPONSE_DATA`.
+
+| Input | Value |
+| --- | --- |
+| Source country code (`SourceCountryCode`) | Required text. Two-letter country code. |
+| Source ZIP code (`SourceZIPCode`) | Required text. Origin postal code. |
+| Destination country code (`DestinationCountryCode`) | Required text. Two-letter country code. |
+| Destination ZIP code (`DestinationZIPCode`) | Required text. Recipient postal code. |
+| Contact ID (`ContactID`) | Optional text. Contract contact for this lookup. |
+
+### Create GLS address object
+
+`createAddress` builds a sender, recipient or return address. Returns `GLS_ADDRESS`.
+
+| Input | Value |
+| --- | --- |
+| Name 1 (`Name1`) | Required text. Main name, up to 40 characters. |
+| Country code (`CountryCode`) | Required text. Two-letter country code. |
+| `City` | Required text. Up to 40 characters. |
+| `Street` | Required text. At least four characters. |
+| ZIP code (`ZIPCode`) | Required text. Up to 10 characters. |
+| Name 2 (`Name2`) | Optional text. Second name line, up to 40 characters. |
+| Name 3 (`Name3`) | Optional text. Third name line, up to 40 characters. |
+| Province/State (`Province`) | Optional text. Up to 40 characters. |
+| Street number (`StreetNumber`) | Optional text. Up to 40 characters. |
+| Contact person (`ContactPerson`) | Optional text. 6–40 characters. |
+| Fixed line phone number (`FixedLinePhonenumber`) | Optional text. 4–35 characters. |
+| Mobile phone number (`MobilePhoneNumber`) | Optional text. 4–35 characters. |
+| `Email` | Optional text. Up to 80 characters. |
+
+### Create GLS consignee object
+
+`createConsignee` combines an address with recipient details. Returns `GLS_CONSIGNEE`.
+
+| Input | Value |
+| --- | --- |
+| `Address` | Required `GLS_ADDRESS`. Built address. |
+| Consignee ID (`ConsigneeID`) | Optional text. Up to 40 characters. |
+| Cost center (`CostCenter`) | Optional text. Up to 80 characters. |
+| `Category` | Optional `BUSINESS`, `PRIVATE`. |
+
+### Create GLS shipper object
+
+`createShipper` builds a sender that can override the project default. Returns `GLS_SHIPPER`.
+
+| Input | Value |
+| --- | --- |
+| `Address` | Optional `GLS_ADDRESS`. Built address. |
+| Alternative shipper address (`AlternativeShipperAddress`) | Optional `GLS_ADDRESS`. Alternative sender address. |
+
+### Create GLS shipment unit object
+
+`createShipmentUnit` returns one parcel object. The declared type `GLS_SHIPMENT_UNIT` is a list, so wrap
+the result in a list when you pass it to `ShipmentUnit` on the shipment.
+
+| Input | Value |
+| --- | --- |
+| Weight (kg) (`weight`) | Required number. Kilograms, 0.1–99. |
+| Shipment unit reference (`shipmentUnitReference`) | Optional text. Up to 40 characters. |
+| Partner parcel number (`partnerParcelNumber`) | Optional text. Up to 50 characters. |
+| Note 1 (`note1`) | Optional text. Up to 50 characters. |
+| Note 2 (`note2`) | Optional text. Up to 50 characters. |
+| Shipment unit service (`shipmentUnitService`) | Optional `GLS_UNIT_SERVICE`. Parcel-specific services. |
+
+### Create GLS shipment object
+
+`createShipment` combines parcels and a consignee. This step makes no API call. Returns
+`GLS_SHIPMENT_WITHOUT_SERVICES`.
+
+| Input | Value |
+| --- | --- |
+| `Consignee` | Required `GLS_CONSIGNEE`. Built recipient. |
+| Shipment unit (`ShipmentUnit`) | Required `GLS_SHIPMENT_UNIT`. List with at least one parcel. |
+| `Product` | Optional `PARCEL`, `EXPRESS`. Defaults to `PARCEL`. |
+| Shipment reference (`ShipmentReference`) | Optional text. Up to 40 characters. |
+| Shipment date (`ShippingDate`) | Optional text. `YYYY-MM-DD`. |
+| Incoterm code (`IncotermCode`) | Optional number. Integer up to 99. |
+| `Identifier` | Optional text. Up to 40 characters. |
+| Express alternative delivery allowed (`ExpressAltDeliveryAllowed`) | Optional boolean. Allow alternative express delivery. |
+| `Shipper` | Optional `GLS_SHIPPER`. Defaults to the project shipper. |
+| `Carrier` | Optional `ROYALMAIL`. |
+| Return address (`Return`) | Optional `GLS_ADDRESS`. Return address. |
+
+### Create GLS printing settings
+
+`createPrintingOptions` sets the label format or printer. Supply `TemplateSet` and `LabelFormat` together for
+returned labels. Returns `GLS_PRINTING_OPTIONS`.
+
+| Input | Value |
+| --- | --- |
+| Template set (`TemplateSet`) | Optional `GLS_TEMPLATE_SET`. Label template, for example `ZPL_200`. |
+| Label format (`LabelFormat`) | Optional `GLS_LABEL_FORMAT`. Use one of the formats above. |
+| Use default (`UseDefault`) | Optional text. Printing profile ID, up to seven characters. |
+| Label printer (`LabelPrinter`) | Optional text. Printer name. |
+| Document printer (`DocumentPrinter`) | Optional text. Printer name. |
+
+### Create GLS custom label content
+
+`createCustomContent` prepares logo and barcode settings for a label. Returns `GLS_CUSTOM_CONTENT`.
+
+| Input | Value |
+| --- | --- |
+| Barcode content type (`barcodeContentType`) | Optional `TRACK_ID`, `GLS_SHIPMENT_REFERENCE`. |
+| Customer logo (`customerLogo`) | Optional text. Logo for the label. |
+| Hide shipper address (`hideShipperAddress`) | Optional boolean. Hide the sender on the label. |
+| Barcode type (`barcodeType`) | Optional `EAN_128`, `CODE_39`. |
+| `barcode` | Optional text. Barcode value. |
+
+### Validate shipment
+
+`validateShipment` checks a full shipment with GLS without booking it. Returns
+`GLS_VALIDATE_SHIPMENT_RESPONSE_DATA`.
+
+| Input | Value |
+| --- | --- |
+| `Shipment` | Required `GLS_SHIPMENT`. Shipment with its services. |
+
+### Send flex delivery shipment
+
+`createFlexDeliveryShipment` books a shipment with `service_flexdelivery` so the recipient can change delivery.
+A second call may create a second shipment. Returns `GLS_CREATE_PARCELS_RESPONSE`.
+
+| Input | Value |
+| --- | --- |
+| `shipment` | Required `GLS_SHIPMENT_WITHOUT_SERVICES`. Use the shipment builder result. |
+| Printing options (`printingOptions`) | Required `GLS_PRINTING_OPTIONS`. Settings from the printing builder. |
+| Custom content (`customContent`) | Optional `GLS_CUSTOM_CONTENT`. Label customization. |
+| Return options (`returnOptions`) | Optional `GLS_RETURN_OPTIONS`. Set `ReturnPrintData` and `ReturnRoutingInfo` as booleans. |
+
+### Reprint parcel
+
+`reprintParcel` requests another label for the identified parcel. Supply a tracking ID or another parcel
+reference. Returns `GLS_REPRINT_PARCEL_RESPONSE_DATA`.
+
+| Input | Value |
+| --- | --- |
+| Creation date (`CreationDate`) | Required text. Parcel creation date, `YYYY-MM-DD`. |
+| Template set (`TemplateSet`) | Required `GLS_TEMPLATE_SET`. Label template, for example `ZPL_200`. |
+| Label format (`LabelFormat`) | Required `GLS_LABEL_FORMAT`. Use one of the formats above. |
+| Track ID (`TrackID`) | Optional text. Eight-character GLS tracking ID. |
+| Parcel number (`ParcelNumber`) | Optional number. Up to 12 digits. |
+| Shipment reference (`ShipmentReference`) | Optional text. Up to 40 characters. |
+| Shipment unit reference (`ShipmentUnitReference`) | Optional text. Up to 40 characters. |
+| Partner parcel number (`PartnerParcelNumber`) | Optional text. Up to 50 characters. |
+
+### Update parcel weight
+
+`updateParcelWeight` changes the weight of an existing parcel. Supply a tracking ID or another parcel reference.
+Returns `GLS_UPDATE_PARCEL_WEIGHT_RESPONSE_DATA`.
+
+| Input | Value |
+| --- | --- |
+| `Weight` | Required number. Kilograms, at least 0.1. |
+| Track ID (`TrackID`) | Optional text. Eight-character GLS tracking ID. |
+| Parcel number (`ParcelNumber`) | Optional number. Up to 12 digits. |
+| Shipment reference (`ShipmentReference`) | Optional text. Up to 40 characters. |
+| Shipment unit reference (`ShipmentUnitReference`) | Optional text. Up to 40 characters. |
+| Partner parcel number (`PartnerParcelNumber`) | Optional text. Up to 50 characters. |
+
+### Cancel shipment
+
+`cancelShipment` requests cancellation before the parcel is scanned. Check the result before assuming
+cancellation. Returns `GLS_CANCEL_SHIPMENT_RESPONSE_DATA`.
+
+| Input | Value |
+| --- | --- |
+| Track ID (`TrackID`) | Required text. Eight-character GLS tracking ID. |
+
+### Get end of day report
+
+`getEndOfDayReport` lists shipments dispatched on one date. Returns `GLS_END_OF_DAY_RESPONSE_DATA`.
+
+| Input | Value |
+| --- | --- |
+| `date` | Required text. Dispatch date, `YYYY-MM-DD`. |
+
+## Output fields
+
+### Built objects
+
+The address, consignee, shipper and shipment builders keep the input field names and types, except that `Email`
+becomes `eMail`. Unset optional fields may be absent or null. `GLS_SHIPMENT_UNIT` is a list in the shipment
+schema. Each parcel has numeric `Weight` and optional text `ShipmentUnitReference`, `PartnerParcelNumber`,
+`Note1` and `Note2`, plus the optional `Service` list.
+
+`GLS_PRINTING_OPTIONS` can contain `ReturnLabels` with `TemplateSet` and `LabelFormat`, text `UseDefault` and
+`DefinePrinter` with text `LabelPrinter` and `DocumentPrinter`. `GLS_CUSTOM_CONTENT` uses optional text
+`BarcodeContentType`, `CustomerLogo`, `BarcodeType` and `Barcode` and boolean `HideShipperAddress`.
+
+### Shipment results
+
+| Result | Fields |
+| --- | --- |
+| Allowed services | `AllowedServices` is a list of objects with optional text `ServiceName` and `ProductName`. |
+| Validation | Boolean `success` and list `validationResult.Issues` with text `Rule`, `Location` and optional text list `Parameters`. |
+| Cancellation | Text `TrackID` and `result`. Check for `CANCELLED`, `CANCELLATION_PENDING`, `SCANNED` or `ERROR`. |
+| Weight change | `UpdatedWeight` is text. |
+| End of day | Optional `Shipments` list with text `ShippingDate`, `Product`, `Consignee` and `Shipper` objects and optional `ShipmentUnit` list. |
+
+Each report unit has text `Weight`, `TrackID` and `ParcelNumber`. A shipment or reprint result contains a
+`CreatedShipment` object with text `CustomerID` and `PickupLocation`, a `GDPR` list of strings and two lists of
+objects.
+
+- `ParcelData` contains text `TrackID` and `ParcelNumber`, plus `Barcodes` and `RoutingInfo` objects.
+- `PrintData` contains the label as text in `Data` and its `LabelFormat`.
+
+A new shipment also returns `ShipmentReference` as a list of text values. Reprinted parcels can include a
+`ShipmentUnitReference` list.
+
+## Example flow
+
+Build a recipient for a test shipment without booking a parcel.
+
+1. In a manual flow, add **Create GLS address object**. Use `Example Shop`, `DE`, `Berlin`, `Musterweg` and
+   `10115` for `Name1`, `CountryCode`, `City`, `Street` and `ZIPCode`. Set `StreetNumber` to `12`.
+2. Connect **Create GLS consignee object**. Use the address result for `Address` and set `Category` to
+   `BUSINESS`.
+3. Run the flow. Check that `Address.ZIPCode` is the text `10115` and `Category` is `BUSINESS`.

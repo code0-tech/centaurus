@@ -1,0 +1,302 @@
+---
+title: Discord
+description: Respond to Discord messages and slash commands, manage roles and look up server members.
+---
+
+Install a bot in the server where the flow will run. Discord calls a server a guild, so use the server ID for
+`guildId`. Keep IDs as text.
+
+## Configuration and credentials
+
+Create a bot in the [Discord developer portal](https://discord.com/developers/applications). Enable both
+privileged intents under **Bot** before connecting. Give the bot access to the relevant channels and permission
+to send messages, read history, add reactions or manage roles as needed.
+
+| Setting | Required | Value |
+| --- | --- | --- |
+| `botToken` | Yes | Supply the bot token from the portal on every function and trigger. |
+| Message Content | Yes | Enable this gateway intent for message content. |
+| Server Members | Yes | Enable this gateway intent for membership changes and member lists. |
+
+For commands, install the app with slash command support. For role changes, place the bot's role above the roles
+it will manage.
+
+## Triggers
+
+### Discord message created
+
+`DiscordMessageCreated` starts for a new message from a user. It skips bot messages, including its own. The flow
+receives `DISCORD_MESSAGE`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Optional text. Empty matches all visible channels. |
+
+### Discord reaction added
+
+`DiscordReactionAdded` starts for a new reaction from a user. Bot reactions are ignored. The flow receives
+`DISCORD_REACTION`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Optional text. Empty matches all visible channels. |
+| `emoji` | Optional text. Emoji name or character. Empty matches all. |
+
+### Discord member joined
+
+`DiscordMemberJoined` starts when a member joins a server. The flow receives `DISCORD_GUILD_MEMBER`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Server ID (`guildId`) | Optional text. Empty matches all servers. |
+
+### Discord member left
+
+`DiscordMemberLeft` starts when a member leaves a server. The flow receives `DISCORD_GUILD_MEMBER`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Server ID (`guildId`) | Optional text. Empty matches all servers. |
+
+### Discord slash command invoked
+
+`DiscordSlashCommandInvoked` registers the command and starts the flow when someone uses it. The bot immediately
+defers the response to meet Discord’s three-second deadline. Call **Answer slash command** within 15 minutes.
+The flow receives `DISCORD_COMMAND_INTERACTION`.
+
+| Trigger input | Effect |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Command name (`commandName`) | Required text. Up to 32 characters without spaces. `/Ping` becomes `ping`. |
+| Command description (`description`) | Required text. Help text shown in Discord. |
+| Server ID (`guildId`) | Optional text. Omit to register globally. |
+
+## Functions
+
+When composing a message, supply `content`, `embed` or both. A `DISCORD_EMBED` can include text `title`,
+`description`, `url`, `timestamp`, `imageUrl` and `thumbnailUrl`, plus a numeric or text `color`. Each entry in
+`fields` has text `name` and `value` and an optional boolean `inline`. A `footer` has `text` and an optional
+`iconUrl`. An `author` has `name` and optional `url` and `iconUrl`.
+
+### Send message
+
+`discordSendMessage` posts to a channel. Returns `DISCORD_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Required text. Channel ID. |
+| `content` | Optional text. Message text. |
+| `embed` | Optional `DISCORD_EMBED`. One rich message object. |
+
+### Send direct message
+
+`discordSendDirectMessage` opens a direct conversation and sends the message. Returns `DISCORD_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| User ID (`userId`) | Required text. Discord user ID. |
+| `content` | Optional text. Message text. |
+| `embed` | Optional `DISCORD_EMBED`. One rich message object. |
+
+### Reply to message
+
+`discordReplyToMessage` posts a reply linked to the original message. Returns `DISCORD_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Required text. Channel ID. |
+| Message ID (`messageId`) | Required text. Message in this channel. |
+| `content` | Optional text. Message text. |
+| `embed` | Optional `DISCORD_EMBED`. One rich message object. |
+
+### Edit message
+
+`discordEditMessage` edits a message the bot sent. Returns `DISCORD_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Required text. Channel ID. |
+| Message ID (`messageId`) | Required text. Message in this channel. |
+| `content` | Optional text. Message text. |
+| `embed` | Optional `DISCORD_EMBED`. One rich message object. |
+
+### Delete message
+
+`discordDeleteMessage` removes the message and returns the deleted message. Returns `DISCORD_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Required text. Channel ID. |
+| Message ID (`messageId`) | Required text. Message in this channel. |
+
+### Add reaction
+
+`discordAddReaction` adds an emoji to a message. Returns `DISCORD_REACTION`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Required text. Channel ID. |
+| Message ID (`messageId`) | Required text. Message in this channel. |
+| `emoji` | Required text. Unicode or custom emoji. |
+
+### Answer slash command
+
+`discordAnswerSlashCommand` replaces the pending response. A second call edits the answer again. Returns
+`DISCORD_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Command token (`interactionToken`) | Required text. Use the token from the command trigger. |
+| `content` | Optional text. Message text. |
+| `embed` | Optional `DISCORD_EMBED`. One rich message object. |
+
+### Get message
+
+`discordGetMessage` reads one message by ID. Returns `DISCORD_MESSAGE`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Required text. Channel ID. |
+| Message ID (`messageId`) | Required text. Message in this channel. |
+
+### Get messages
+
+`discordGetMessages` reads recent messages, newest first. Returns `DISCORD_MESSAGE[]`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Required text. Channel ID. |
+| Number of messages (`limit`) | Optional number. 1–100. Defaults to 50. |
+
+### Get channel
+
+`discordGetChannel` reads one channel and its topic. Returns `DISCORD_CHANNEL`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Channel ID (`channelId`) | Required text. Channel ID. |
+
+### Get channels
+
+`discordGetChannels` lists the channels visible to the bot in a server. Returns `DISCORD_CHANNEL[]`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Server ID (`guildId`) | Required text. Server ID. |
+
+### Get server
+
+`discordGetGuild` reads the server, including its owner and member count. Returns `DISCORD_GUILD`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Server ID (`guildId`) | Required text. Server ID. |
+
+### Get roles
+
+`discordGetRoles` lists server roles so you can find a role ID by name. Returns `DISCORD_ROLE[]`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Server ID (`guildId`) | Required text. Server ID. |
+
+### Get member
+
+`discordGetGuildMember` reads a user’s membership and roles in one server. Returns `DISCORD_GUILD_MEMBER`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Server ID (`guildId`) | Required text. Server ID. |
+| User ID (`userId`) | Required text. Discord user ID. |
+
+### Get members
+
+`discordGetGuildMembers` lists up to 1,000 members of a server. Returns `DISCORD_GUILD_MEMBER[]`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Server ID (`guildId`) | Required text. Server ID. |
+| Number of members (`limit`) | Optional number. 1–1000. Defaults to 100. |
+
+### Get user
+
+`discordGetUser` reads the user profile independently of any server. Returns `DISCORD_USER`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| User ID (`userId`) | Required text. Discord user ID. |
+
+### Add role to member
+
+`discordAddRoleToMember` assigns a server role and returns the updated member. Returns `DISCORD_GUILD_MEMBER`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Server ID (`guildId`) | Required text. Server ID. |
+| User ID (`userId`) | Required text. Discord user ID. |
+| Role ID (`roleId`) | Required text. Role in this server. |
+
+### Remove role from member
+
+`discordRemoveRoleFromMember` removes a server role and returns the updated member. Returns
+`DISCORD_GUILD_MEMBER`.
+
+| Input | Value |
+| --- | --- |
+| Bot token (`botToken`) | Required text. Token of the installed bot. |
+| Server ID (`guildId`) | Required text. Server ID. |
+| User ID (`userId`) | Required text. Discord user ID. |
+| Role ID (`roleId`) | Required text. Role in this server. |
+
+## Output fields
+
+The next node receives these fields directly. Optional values are null when Discord omits them. IDs, names, URLs
+and ISO timestamps are text.
+
+| Type | Fields |
+| --- | --- |
+| `DISCORD_USER` | `id`, `username`, optional `globalName` and `avatar`, plus boolean `bot`. |
+| `DISCORD_GUILD` | `id`, `name`, optional `icon`, `ownerId` and numeric `memberCount`. |
+| `DISCORD_GUILD_MEMBER` | `user` object, `guildId`, list of role IDs in `roles`, optional `nickname` and `joinedAt`. |
+| `DISCORD_ROLE` | `id`, `guildId`, `name` and numeric `color` and `position`. |
+| `DISCORD_CHANNEL` | `id`, `name`, text `type` and optional `guildId`, `topic` and `parentId`. |
+| `DISCORD_REACTION` | Text `emoji`, `messageId`, `channelId` and a `user` object. |
+| `DISCORD_ATTACHMENT` | `id`, `filename`, `url`, optional `contentType` and numeric `size` in bytes. |
+
+A `DISCORD_MESSAGE` has `id`, `channelId`, optional `guildId`, an `author` user, text `content`, `createdAt` and
+optional `referencedMessageId`. Its lists are `mentions` (user IDs), `embeds` and `attachments` (objects).
+
+A `DISCORD_COMMAND_INTERACTION` has `id`, `commandName`, `channelId`, optional `guildId`, a `user` object and a
+sensitive text `interactionToken`. Each `options` entry has a text `name` and a text, numeric or boolean
+`value`. Commands registered by the action have no options by default.
+
+## Example flow
+
+Answer a slash command in one server.
+
+1. Choose **Discord slash command invoked**. Supply the bot token, `ping` for `commandName`, `Check the bot` for
+   `description` and your test server ID for `guildId`.
+2. Connect **Answer slash command** with the same bot token. Map `interactionToken` from the trigger and enter
+   `Pong!` for `content`.
+3. Run `/ping` in that server. The bot's pending response should change to `Pong!`.

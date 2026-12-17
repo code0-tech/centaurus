@@ -1,0 +1,67 @@
+---
+title: WooCommerce
+description: Receive a new order or react to changes in a WooCommerce order.
+---
+
+Choose the update trigger for changes to payment or fulfillment status. Check the current status in the order
+before acting. This action provides triggers only.
+
+## Configuration and credentials
+
+Create order webhooks in WooCommerce with permission to manage the store’s webhooks. No WooCommerce API keys go
+in the action. Use the store's webhook secret to verify deliveries in a trusted receiver, then forward each
+topic to a separate REST route. The action does not check WooCommerce signatures.
+
+## Triggers
+
+Each trigger uses [REST](./rest.mdx) to receive a JSON `POST`. Give each event its own route. In project `demo`,
+a route of `/orders` receives requests at `/demo/orders`.
+
+| Trigger input | Effect |
+| --- | --- |
+| URL (`http_url`) | Required `HTTP_URL`. Enter a unique path starting with `/`. |
+| Authentication type (`http_auth`) | Optional `REST_AUTH_TYPE`. Omit for no REST authentication. |
+| Authentication value (`http_auth_value`) | `REST_AUTH_VALUE` matching your chosen method. Omit without authentication. |
+
+The trigger supplies `http_method` (`POST`), `http_schema` (`application/json`) and a hidden `input_schema`
+setting. The flow receives `REST_ADAPTER_INPUT<T>`. Read the event from `payload` and request details from
+`headers`, `path_params` and `query_params` (maps of text values). Use **Respond** to acknowledge delivery.
+
+### WooCommerce order created
+
+`WooCommerceOrderCreatedWebhook` receives `order.created` when the store creates an order. The `payload` type is
+`WooCommerceOrderCreatedWebhookPayload`.
+
+### WooCommerce order updated
+
+`WooCommerceOrderUpdatedWebhook` receives `order.updated` for any edit, including a cancellation or refund. A
+status may stay the same across multiple deliveries. The `payload` type is
+`WooCommerceOrderUpdatedWebhookPayload`.
+
+## Output fields
+
+Both triggers deliver an order. All order fields are optional. Check for missing values before using them.
+
+| Field inside `payload` | Value |
+| --- | --- |
+| `id`, `parent_id`, `customer_id` | Numeric IDs. |
+| `number`, `status`, `order_key` | Order number, current status and key as text. |
+| `currency`, `total`, `total_tax`, `shipping_total`, `discount_total` | Currency code and amounts as text. |
+| `date_created`, `date_modified`, `date_paid`, `date_completed` | Date and time strings. |
+| `billing`, `shipping` | Address objects. |
+| `payment_method`, `transaction_id` | Text payment details. |
+| `line_items`, `shipping_lines`, `coupon_lines`, `refunds` | Lists of objects. |
+
+See the
+[order schema](https://github.com/code0-tech/centaurus/blob/main/actions/woocommerce-action/src/generated/woocommerce-schemas.ts)
+for the item and address fields.
+
+## Example flow
+
+Check the status of an updated test order.
+
+1. Choose **WooCommerce order updated**. Set the path to `/store/updated` and forward verified `order.updated`
+   messages there.
+2. Connect **Respond** with status `200`, content type `text/plain` and payload `OK`.
+3. Change a test order to `completed`. Look for its numeric `payload.id` and check that `payload.status` is
+   `completed`. The sender should receive `OK`.

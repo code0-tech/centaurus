@@ -1,0 +1,36 @@
+---
+title: Cron
+description: Start a flow on a recurring schedule in UTC.
+---
+
+Use Cron for a nightly backup or a regular check for new files. The scheduler checks the current UTC minute.
+If your local time changes with daylight saving time, the UTC schedule stays the same.
+
+## Configuration and credentials
+
+Cron needs no service account or project credentials. Set the schedule on each flow.
+
+## Triggers
+
+### Cron Job
+
+`CRON` starts the flow when all five fields match. Enter each field as text. Use `*` for every value, a comma for
+a list, a hyphen for a range or a slash for a step. A missing or invalid field skips the flow.
+
+| Trigger input | Effect |
+| --- | --- |
+| Minute (`cron_minute`) | Required `CRON_MINUTE`. Use 0–59 or `*/15` for every quarter hour. |
+| Hour (`cron_hour`) | Required `CRON_HOUR`. Use 0–23 in UTC. |
+| Day of the month (`cron_day_of_month`) | Required `CRON_DAY_OF_MONTH`. Use 1–31. |
+| Month (`cron_month`) | Required `CRON_MONTH`. Use 1–12 or names such as `JAN`. |
+| Day of the week (`cron_day_of_week`) | Required `CRON_DAY_OF_WEEK`. Use `SUN` through `SAT` or 1–7, starting with Sunday. |
+
+The trigger sends no data. Supply the inputs for the next node in the flow.
+
+## Example flow
+
+Check a report directory every weekday at 08:30 UTC.
+
+1. Choose **Cron Job**. Enter `30` for minute, `8` for hour, `*` for day of the month and month, and `2-6` for weekday.
+2. Connect [SFTP](./sftp.mdx) **List Directory** with **Path** set to `inbox` on the configured server.
+3. At the next scheduled run, check the list for an entry with `name` equal to `report.csv`.

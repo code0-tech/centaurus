@@ -1,0 +1,159 @@
+---
+title: S3
+description: Store text and files, list keys and share temporary access to objects in an S3-compatible bucket.
+---
+
+Use the object functions for UTF-8 text at a specific key. Use the file functions to exchange binary data with
+other nodes, such as [SMTP](./smtp.mdx). Start with a manual run or another action’s trigger.
+
+## Configuration and credentials
+
+Grant the account only the operations the flow needs on the target bucket and keys. For AWS these are
+`s3:ListBucket`, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`. Signing a URL needs permission for the
+operation it grants.
+
+| Project setting | Required | Value |
+| --- | --- | --- |
+| `access_key_id` | No | Access key ID from the storage provider. |
+| `secret_access_key` | With key ID | Matching secret. Supply both keys or leave both empty. |
+| `region` | No | Bucket region. Defaults to `us-east-1`. |
+| `endpoint` | No | Custom service URL for path-style requests. Leave empty for AWS S3. |
+| `bucket` | No | Default bucket. Otherwise supply `Bucket` on each call. |
+
+With both keys empty the AWS SDK uses its default credential chain, which can include a shared credentials file
+or an IAM role. A partial pair fails before the request.
+
+## Functions
+
+### Upload object
+
+`uploadObject` creates or replaces the object at the exact key. Returns `S3_OBJECT`.
+
+| Input | Value |
+| --- | --- |
+| `Key` | Required text. Full object key, including any prefix. |
+| `Data` | Required text. Object body, encoded as UTF-8. |
+| Content type (`ContentType`) | Optional text. Defaults to `text/plain; charset=utf-8`. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+
+### Download object
+
+`downloadObject` decodes the whole body as UTF-8 text in `Data`. Returns `S3_OBJECT_DATA`.
+
+| Input | Value |
+| --- | --- |
+| `Key` | Required text. Full object key, including any prefix. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+
+### Delete object
+
+`deleteObject` deletes the key. A missing key also counts as success. Returns `S3_DELETE_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| `Key` | Required text. Full object key, including any prefix. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+
+### List objects
+
+`listObjects` reads one page of matching keys. If `IsTruncated` is true, request the next page with
+`NextContinuationToken`. Returns `S3_OBJECT_LIST`.
+
+| Input | Value |
+| --- | --- |
+| `Prefix` | Optional text. Match keys starting with this text. Omit for all keys. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+| Max keys (`MaxKeys`) | Optional number. Page size. Omit to use the provider default. |
+| Continuation token (`ContinuationToken`) | Optional text. Omit for the first page. |
+
+### Create object presigned URL
+
+`createObjectPresignedUrl` signs a direct download or upload. Treat the returned URL as a secret. Returns
+`S3_PRESIGNED_URL`.
+
+| Input | Value |
+| --- | --- |
+| `Key` | Required text. Full object key, including any prefix. |
+| `Operation` | Optional text. Use `get` or `put`. Defaults to `get`. |
+| Expires in (seconds) (`ExpiresInSeconds`) | Optional number. Integer from 1 to 604800. Defaults to 900. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+
+### Upload files
+
+`uploadFiles` decodes each file’s `value` from base64 and uploads it under its `fileName`. Matching keys are
+overwritten. If a request fails, other files may already have uploaded. Returns `S3_OBJECT[]`.
+
+| Input | Value |
+| --- | --- |
+| `Files` | Required `FILE<string>[]`. Each file needs a name and base64 content. |
+| Key prefix (`KeyPrefix`) | Optional text. Joined to each name with `/`. Defaults to the bucket root. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+
+### Download file
+
+`downloadFile` returns the bytes as a base64 file in `File`. The last part of the key becomes the filename.
+Returns `S3_OBJECT_CONTENT`.
+
+| Input | Value |
+| --- | --- |
+| `Key` | Required text. Full object key, including any prefix. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+
+### Delete file
+
+`deleteFile` removes the file by key. A missing key also counts as success. Returns `S3_DELETE_RESULT`.
+
+| Input | Value |
+| --- | --- |
+| `Key` | Required text. Full object key, including any prefix. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+
+### List files
+
+`listFiles` lists one page of keys and metadata. To continue, pass back `NextContinuationToken`. Returns
+`S3_OBJECT_LIST`.
+
+| Input | Value |
+| --- | --- |
+| `Prefix` | Optional text. Match keys starting with this text. Omit for all keys. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+| Max keys (`MaxKeys`) | Optional number. Page size. Omit to use the provider default. |
+| Continuation token (`ContinuationToken`) | Optional text. Omit for the first page. |
+
+### Create file presigned URL
+
+`createFilePresignedUrl` signs a temporary file URL. Anyone with the URL can use it until it expires. Returns
+`S3_PRESIGNED_URL`.
+
+| Input | Value |
+| --- | --- |
+| `Key` | Required text. Full object key, including any prefix. |
+| `Operation` | Optional text. Use `get` or `put`. Defaults to `get`. |
+| Expires in (seconds) (`ExpiresInSeconds`) | Optional number. Integer from 1 to 604800. Defaults to 900. |
+| `Bucket` | Optional text. Overrides the project bucket. |
+
+## Output fields
+
+All results include `Bucket` (text). Except for lists, each object also includes `Key` (text). Optional metadata
+can be absent.
+
+| Result | Other fields |
+| --- | --- |
+| `S3_OBJECT` | `Location` is `bucket/key` text. `ETag` and `VersionId` are optional text. |
+| `S3_OBJECT_DATA` | `Data` is UTF-8 text. `ContentType` is optional text. |
+| `S3_OBJECT_CONTENT` | `File` contains `fileName`, `contentType`, `valueType` (`base64`) and `value` as text. |
+| `S3_DELETE_RESULT` | Boolean `Deleted`, optional boolean `DeleteMarker` and optional text `VersionId`. |
+| `S3_OBJECT_LIST` | `Objects` is a list. Optional `Prefix` and `NextContinuationToken` are text, `IsTruncated` is boolean. |
+| `S3_PRESIGNED_URL` | `Url` and `Operation` are text. `ExpiresInSeconds` is a number. |
+
+Both download results can also include `ContentLength` (bytes), `ETag` and `LastModified` (text). Each entry in
+`Objects` has a text `Key` and may include `Size` (bytes), `ETag`, `LastModified` and `StorageClass` (text).
+
+## Example flow
+
+Write and read a small report in a test bucket.
+
+1. Start a manual flow. Add **Upload object** with `Key` set to `reports/sample.txt` and `Data` set to
+   `12 orders`.
+2. Connect **Download object**. Use the upload's `Bucket` and `Key` as its inputs.
+3. Run the flow and check that `Data` is `12 orders`. Running again overwrites the same key.
