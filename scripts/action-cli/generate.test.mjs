@@ -150,6 +150,9 @@ test("create: files, values, events by default", () => {
 test("create --no-events: no bridge, no events folder, no Events section", () => {
     const vfs = repo();
     createAction(vfs, { vendor: "mailer", events: false });
+    const pkg = JSON.parse(file(vfs, "actions/mailer-action/package.json"));
+    assert.equal(pkg.dependencies.zod, "4.6.7");
+    assert.equal(pkg.overrides.minimatch, "^11.0.13");
     const paths = created(vfs);
     assert.ok(!paths.some((p) => p.includes("eventBridge") || p.includes("/events/")));
     assert.doesNotMatch(file(vfs, "actions/mailer-action/README.md"), /## Events/);

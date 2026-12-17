@@ -3,9 +3,10 @@ import { z } from "zod";
 
 /**
  * The cell values of a record, keyed by field name. Airtable leaves out empty
- * cells, so a field that is not in the map is empty.
+ * cells, so a field that is not in the map is empty. Use a catchall for
+ * string-keyed maps because Hercules 1.9 cannot export Zod 4.6 records.
  */
-export const AirtableFieldMapSchema = z.record(z.string(), z.any());
+export const AirtableFieldMapSchema = z.object({}).catchall(z.any());
 export type AirtableFieldMapType = z.infer<typeof AirtableFieldMapSchema>;
 
 @Identifier("AIRTABLE_FIELD_MAP")

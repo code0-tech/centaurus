@@ -30,7 +30,7 @@
   "lint": {
     "ignore": {
       "PKG-02": {
-        "reason": "Limit Hercules to 1.9.x for this action. Keep Zod 4.6.7 for GHSA-mrhx-c7xc-m3w5. The reference action pins 4.4.3, which is affected.",
+        "reason": "Limit Hercules to 1.9.x for this action.",
         "targets": [
           "package.json"
         ]
@@ -78,5 +78,8 @@
         ]
       }
     }
+  },
+  "overrides": {
+    "minimatch": "^11.0.13"
   }
 }

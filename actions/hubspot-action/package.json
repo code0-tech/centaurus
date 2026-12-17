@@ -30,7 +30,7 @@
   "lint": {
     "ignore": {
       "PKG-02": {
-        "reason": "Keep Hercules on the 1.9 patch line. Use Zod 4.6.7 because the shared 4.4.3 pin is affected by GHSA-mrhx-c7xc-m3w5.",
+        "reason": "Keep Hercules on the 1.9 patch line.",
         "targets": ["package.json"]
       },
       "CRED-01": {
@@ -44,6 +44,6 @@
     }
   },
   "overrides": {
-    "minimatch": "^11.0.8"
+    "minimatch": "^11.0.13"
   }
 }
