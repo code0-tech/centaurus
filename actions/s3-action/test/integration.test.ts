@@ -1,5 +1,6 @@
 import "reflect-metadata";
-import { describe, expect, it } from "vitest";
+import { projectFiles } from "./projectFiles.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FunctionContext } from "@code0-tech/hercules";
 import { UploadObjectFunction } from "../src/functions/objects/uploadObjectFunction.js";
 import { DownloadObjectFunction } from "../src/functions/objects/downloadObjectFunction.js";
@@ -39,6 +40,8 @@ const context = {
 } as FunctionContext;
 const prefix = `it-${Date.now()}`;
 
+afterEach(() => vi.restoreAllMocks());
+
 describe.skipIf(!endpoint)("s3-action against a real S3-compatible server", () => {
     it("uploads and downloads raw data (object set)", async () => {
         const uploaded = await new UploadObjectFunction().run(context, `${prefix}/data.json`, '{"a":1}', "application/json");
@@ -49,12 +52,13 @@ describe.skipIf(!endpoint)("s3-action against a real S3-compatible server", () =
     });
 
     it("uploads multiple files and downloads one as FILE (file set)", async () => {
+        const files = projectFiles();
         const bytes = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
         const uploaded = await new UploadFilesFunction().run(
             context,
             [
-                { contentType: "text/plain", fileName: "a.txt", valueType: "base64", value: Buffer.from("hello").toString("base64") },
-                { contentType: "application/octet-stream", fileName: "b.bin", valueType: "base64", value: bytes.toString("base64") },
+                files.save("a.txt", "text/plain", Buffer.from("hello")),
+                files.save("b.bin", "application/octet-stream", bytes),
             ],
             `${prefix}/files/`
         );
@@ -62,7 +66,8 @@ describe.skipIf(!endpoint)("s3-action against a real S3-compatible server", () =
 
         const downloaded = await new DownloadFileFunction().run(context, `${prefix}/files/b.bin`);
         expect(downloaded.File.fileName).toBe("b.bin");
-        expect(Buffer.from(downloaded.File.value, "base64").equals(bytes)).toBe(true);
+        expect(downloaded.File.id).toBe(3);
+        expect(files.bytes(downloaded.File.id)).toEqual(bytes);
     });
 
     it("lists objects and files under a prefix", async () => {

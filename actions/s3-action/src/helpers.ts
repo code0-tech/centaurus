@@ -17,7 +17,7 @@ import { FunctionContext, RuntimeError } from "@code0-tech/hercules";
  * IAM role), which is the common setup when this action runs inside AWS
  * (EC2/ECS/EKS) rather than with a static key pair.
  */
-export function getS3Client(context: FunctionContext, mode: "request" | "presign" = "request"): S3Client {
+export function getS3Client(context: FunctionContext, mode: "request" | "presign" | "stream" = "request"): S3Client {
     const accessKeyId = (context.matchedConfig.findConfig("access_key_id") as string) || "";
     const secretAccessKey = (context.matchedConfig.findConfig("secret_access_key") as string) || "";
     const region = (context.matchedConfig.findConfig("region") as string) || "us-east-1";
@@ -32,8 +32,9 @@ export function getS3Client(context: FunctionContext, mode: "request" | "presign
 
     return new S3Client({
         region,
-        // A presigned PUT has no body yet. Signing an empty CRC32 would reject the eventual upload.
-        ...(mode === "presign" ? { requestChecksumCalculation: "WHEN_REQUIRED" } : {}),
+        // Presigned PUTs have no body yet. Known-length streams should also stay compatible
+        // with providers that do not support AWS chunked checksum trailers.
+        ...(mode !== "request" ? { requestChecksumCalculation: "WHEN_REQUIRED" } : {}),
         ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),
         // A custom endpoint is only set for S3-compatible providers (MinIO,
         // R2, Spaces, ...), which virtually always require path-style

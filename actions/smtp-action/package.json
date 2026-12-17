@@ -16,7 +16,8 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@code0-tech/hercules": "^1.9.0",
+    "@code0-tech/hercules": "file:vendor/hercules.tgz",
+    "@code0-tech/tucana": "file:vendor/tucana.tgz",
     "nodemailer": "^6.9.16",
     "zod": "4.4.3"
   },

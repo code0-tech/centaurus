@@ -22,7 +22,7 @@ import { SmtpSendResult } from "../data_types/smtpSendResult.js";
 @Documentation({
     code: "en-US",
     content:
-        "Sends an email with one or more attachments through the configured SMTP server.\nBuild each attachment with the `createAttachment` function. `Recipients`, `CarbonCopy`, and `Bcc` accept comma-separated address lists.",
+        "Sends an email with one or more attachments through the configured SMTP server.\nChoose stored project files or pass FILE references from an earlier step. `Recipients`, `CarbonCopy`, and `Bcc` accept comma-separated address lists.",
 })
 @Description({
     code: "en-US",
@@ -46,7 +46,7 @@ import { SmtpSendResult } from "../data_types/smtpSendResult.js";
 @Parameter({
     runtimeName: "Attachments",
     name: [{ code: "en-US", content: "Attachments" }],
-    description: [{ code: "en-US", content: "One or more attachments built with the createAttachment function." }],
+    description: [{ code: "en-US", content: "One or more stored project files. Each attachment uses its current name and content type." }],
 })
 @Parameter({
     runtimeName: "Html",
@@ -78,15 +78,18 @@ export class SendEmailWithAttachmentsFunction {
         Recipients: string,
         Subject: string,
         Text: string,
-        Attachments:  File<string>[],
+        Attachments: File<string>[],
         Html?: string,
         From?: string,
         CarbonCopy?: string,
         Bcc?: string
     ): Promise<SmtpSendResult> {
+        if (!Array.isArray(Attachments) || Attachments.length === 0) {
+            throw new RuntimeError("SMTP_INVALID_FILE", "Choose at least one stored project file to attach.");
+        }
         try {
             return await sendEmail(
-                { To:Recipients, Subject, Text, Html, From, Cc:CarbonCopy, Bcc, Attachments: Attachments ?? [] },
+                { To: Recipients, Subject, Text, Html, From, Cc: CarbonCopy, Bcc, Attachments },
                 context
             );
         } catch (error) {

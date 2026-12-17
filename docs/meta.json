@@ -5,6 +5,7 @@
   "pages": [
     "index",
     "action-guidelines",
+    "file-migration",
     "sftp"
   ]
 }

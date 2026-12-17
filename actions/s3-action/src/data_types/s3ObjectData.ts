@@ -6,7 +6,7 @@ import { z } from "zod";
  * Unlike {@link S3_OBJECT_CONTENT} (the "file" set), this does not wrap a std
  * FILE value: `Data` is the object body decoded as UTF-8 text, so it can be
  * fed straight into text-oriented functions. Binary payloads should use the
- * file set instead, which exchanges content as base64 FILE values.
+ * file set instead, which exchanges stored FILE references.
  */
 export const S3ObjectDataSchema = z.object({
     Key: z.string(),

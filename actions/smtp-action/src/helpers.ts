@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import { action } from "./action.js";
 import { FunctionContext, RuntimeError, File } from "@code0-tech/hercules";
 import nodemailer, { type Transporter } from "nodemailer";
 import { SmtpSendResult, SmtpSendResultSchema } from "./data_types/smtpSendResult.js";
@@ -72,6 +74,36 @@ function normalizeAddress(address: unknown): string {
     return String(address ?? "");
 }
 
+// Validate the full list before contacting the mail server. Open only the stream
+// Nodemailer is currently consuming, so a large batch cannot hold many downloads open.
+async function prepareAttachments(files: File<string>[]) {
+    const attachments = [];
+    for (const file of files) {
+        if (!Number.isSafeInteger(file?.id) || file.id < 1) {
+            throw new RuntimeError("SMTP_INVALID_FILE", "Choose a stored project file to attach.");
+        }
+        const metadata = await action.files.getFile(file.id);
+        if (!metadata || (metadata.expiresAt != null && Number(metadata.expiresAt) <= Date.now())) {
+            throw new RuntimeError("SMTP_FILE_UNAVAILABLE", "A selected attachment is no longer available.");
+        }
+        attachments.push({
+            filename: metadata.fileName,
+            contentType: metadata.contentType,
+            content: Readable.from(readAttachment(file.id)),
+        });
+    }
+    return attachments;
+}
+
+async function* readAttachment(id: number) {
+    const { content } = await action.files.downloadStream(id);
+    try {
+        yield* content;
+    } finally {
+        content.destroy();
+    }
+}
+
 /**
  * Sends an email through the configured SMTP server using nodemailer and maps
  * the result onto the SMTP_SEND_RESULT data type.
@@ -85,7 +117,7 @@ export const sendEmail = async (
         From?: string,
         Cc?: string,
         Bcc?: string,
-        Attachments?:  File<string>[],
+        Attachments?: File<string>[],
         ReplyTo?: string
     },
     context: FunctionContext
@@ -93,10 +125,7 @@ export const sendEmail = async (
     const transport = getTransport(context);
     const from = resolveFrom(context, data.From);
 
-    if (data.Attachments && !Array.isArray(data.Attachments)) {
-        data.Attachments = [data.Attachments];
-    }
-
+    const attachments = await prepareAttachments(data.Attachments ?? []);
     try {
         const info = await transport.sendMail({
             from,
@@ -107,16 +136,7 @@ export const sendEmail = async (
             subject: data.Subject,
             text: data.Text,
             ...(data.Html ? { html: data.Html } : {}),
-            ...(data.Attachments && data.Attachments.length > 0
-                ? {
-                      attachments: data.Attachments.map((attachment:File<string>) => ({
-                          filename: attachment.fileName,
-                          content: attachment.value,
-                          contentType: attachment.contentType as string,
-                          encoding: attachment.valueType,
-                      })),
-                  }
-                : {}),
+            ...(attachments.length ? { attachments } : {}),
         });
 
         const envelope = (info.envelope ?? {}) as { from?: unknown; to?: unknown };
@@ -137,5 +157,7 @@ export const sendEmail = async (
             throw new RuntimeError("ERROR_SENDING_EMAIL", error.message);
         }
         throw new RuntimeError("ERROR_SENDING_EMAIL", "An error occurred while sending the email.");
+    } finally {
+        for (const attachment of attachments) attachment.content.destroy();
     }
 };

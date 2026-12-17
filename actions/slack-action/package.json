@@ -17,8 +17,8 @@
         "start": "node dist/index.js"
     },
     "dependencies": {
-        "@code0-tech/hercules": "^1.9.0",
-        "@code0-tech/tucana": "^0.0.86",
+        "@code0-tech/hercules": "file:vendor/hercules.tgz",
+        "@code0-tech/tucana": "file:vendor/tucana.tgz",
         "@slack/socket-mode": "^3.2.0",
         "@slack/web-api": "^8.5.0",
         "undici": "^8.14.1",

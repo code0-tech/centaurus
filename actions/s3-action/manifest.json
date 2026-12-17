@@ -1,7 +1,7 @@
 {
   "name": "s3",
   "identifier": "s3-action",
-  "description": "S3 / object storage integration: upload, download, list, and delete objects, and generate presigned URLs, against AWS S3 or any S3-compatible provider.",
+  "description": "Upload, download, list and delete S3 objects, transfer project files and create presigned URLs for AWS S3 or compatible storage.",
   "deployment": {
     "docker": {
       "image": "ghcr.io/code0-tech/centaurus/ci-builds/s3-action"

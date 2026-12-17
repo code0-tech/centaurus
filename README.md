@@ -66,6 +66,9 @@ Anything beyond that belongs to the action itself and is documented in its own R
 
 ## Documentation
 
+See the [project files migration guide](docs/file-migration.md) for the per-action assessment and
+the local SDK setup required by Files, S3, Slack and SMTP on the file branch.
+
 Each action documents its nodes, its events, and its settings in its own folder. The full reference lives at [docs.codezero.build](https://docs.codezero.build).
 
 ### Document an action in Telescopium

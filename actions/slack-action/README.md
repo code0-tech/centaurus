@@ -5,6 +5,16 @@ Send messages and files, manage channels and start flows from Slack events and s
 Slack delivers events over [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode).
 The action needs no public URL.
 
+For a local build, first [prepare the file SDK](../../docs/file-migration.md#local-build).
+
+## Sharing a project file
+
+Give `slackUploadFile` a project file or the `File` field from S3 `downloadFile`.
+The action opens the file by ID and sends its contents to Slack with the current
+filename. Supply `title` to override the default display title. The result is a
+Slack-hosted `SLACK_FILE`. Revoking project access does not remove a copy already
+shared to Slack.
+
 ## Credentials
 
 The action holds no credentials of its own. Every function and every trigger

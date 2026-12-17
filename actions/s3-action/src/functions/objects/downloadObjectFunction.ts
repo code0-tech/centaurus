@@ -21,7 +21,7 @@ import { S3ObjectData, S3ObjectDataSchema } from "../../data_types/s3ObjectData.
 @Documentation({
     code: "en-US",
     content:
-        "Downloads an object from S3 and returns its body as raw UTF-8 text. This is the object-storage primitive; to receive the content as a hercules FILE value (base64, for binary content or chaining into FILE-consuming functions), use `Download file` instead.",
+        "Downloads an object from S3 and returns its body as raw UTF-8 text. This is the object-storage primitive; to receive the content as a stored project FILE reference, use `Download file` instead.",
 })
 @Description({
     code: "en-US",

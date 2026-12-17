@@ -2,6 +2,7 @@ node_modules/
 /.npm-smoke-cache/
 /node-compile-cache/
 actions/*/dist/
+actions/*/vendor/*.tgz
 *.tsbuildinfo
 .idea
 .env

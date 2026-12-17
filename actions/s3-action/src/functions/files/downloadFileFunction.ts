@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import { action } from "../../action.js";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import {
     Description,
@@ -8,6 +10,7 @@ import {
     Identifier,
     Name,
     Parameter,
+    RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
 import { definedFields, getS3Client, resolveBucket, toRuntimeError } from "../../helpers.js";
@@ -21,7 +24,7 @@ import { S3ObjectContent, S3ObjectContentSchema } from "../../data_types/s3Objec
 @Documentation({
     code: "en-US",
     content:
-        "Downloads an object from S3 and returns its content as a standard hercules FILE value (base64-encoded content plus content type), so it can be passed directly to other functions/actions that accept a FILE. To receive the body as raw text, use `Download object` instead.",
+        "Streams the S3 object into the project root and returns its stored FILE reference in File. Name collisions receive a numeric suffix. Use Download object for UTF-8 text.",
 })
 @Description({
     code: "en-US",
@@ -43,26 +46,38 @@ import { S3ObjectContent, S3ObjectContentSchema } from "../../data_types/s3Objec
 export class DownloadFileFunction {
     async run(context: FunctionContext, Key: string, Bucket?: string): Promise<S3ObjectContent> {
         const bucket = resolveBucket(context, Bucket);
+        const fileName = Key.split("/").pop();
+        if (!fileName || fileName === "." || fileName === ".." || fileName.includes("\\")) {
+            throw new RuntimeError("S3_INVALID_FILE_NAME", "The object key must end with a valid file name.");
+        }
         const client = getS3Client(context);
-
         try {
             const result = await client.send(new GetObjectCommand({ Bucket: bucket, Key }));
-            const bytes = (await result.Body?.transformToByteArray()) ?? new Uint8Array();
-
-            return S3ObjectContentSchema.parse(definedFields({
-                Key,
-                Bucket: bucket,
-                File: {
-                    contentType: result.ContentType ?? "application/octet-stream",
-                    fileName: Key.split("/").pop() || Key,
-                    valueType: "base64",
-                    value: Buffer.from(bytes).toString("base64"),
-                },
-                ContentLength: result.ContentLength,
-                ETag: result.ETag,
-                LastModified: result.LastModified?.toISOString(),
-            }));
+            const body = result.Body;
+            if (!(body instanceof Readable)) {
+                throw new RuntimeError("S3_DOWNLOAD_FILE_FAILED", "S3 did not return a readable object body.");
+            }
+            try {
+                const file = await action.files.uploadValue({
+                    fileName,
+                    contentType: result.ContentType || "application/octet-stream",
+                    content: body,
+                    onConflict: "rename",
+                });
+                return S3ObjectContentSchema.parse(definedFields({
+                    Key,
+                    Bucket: bucket,
+                    File: file,
+                    ContentLength: result.ContentLength,
+                    ETag: result.ETag,
+                    LastModified: result.LastModified?.toISOString(),
+                }));
+            } finally {
+                // Storage can reject the upload before reading the HTTP response.
+                body.destroy();
+            }
         } catch (error) {
+            if (error instanceof RuntimeError) throw error;
             throw toRuntimeError("S3_DOWNLOAD_FILE_FAILED", error);
         }
     }

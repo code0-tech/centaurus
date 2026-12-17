@@ -1,18 +1,22 @@
 # S3 Action
 
-S3 / object storage integration for the **Hercules** automation platform.
+Upload, download, list and delete S3 objects, transfer project files and create presigned URLs for AWS S3 or compatible storage.
 
-Works against AWS S3 and any S3-compatible provider (MinIO, Cloudflare R2,
-DigitalOcean Spaces, ...) by pointing the `endpoint` config at that provider.
+Use the object functions for UTF-8 text at an explicit key. For binary transfers, use
+`uploadFiles` and `downloadFile`. The latter saves into the project root and returns
+`File` alongside the S3 metadata. A name collision creates a numbered copy. Use the Files
+action to move the result to a project folder. S3 prefixes stay in S3.
+
+For example, select a PDF in `uploadFiles`, set `KeyPrefix` to `inbox` and pass the first
+result’s `Key` to `downloadFile`. Pass `File` to `slackUploadFile` or a list containing
+`File` to `sendEmailWithAttachments`. The project keeps the downloaded copy until it is
+deleted or expires. Each upload uses the current stored name, even after a rename.
+S3 writes are sequential and can overwrite an existing key. A transfer failure can
+leave earlier writes in place.
+
+For a local build, first [prepare the file SDK](../../docs/file-migration.md#local-build).
 
 ## Functions
-
-The action exposes two parallel function sets. The **object** set is the
-S3-native primitive: you give an explicit key and exchange the body as raw
-(UTF-8 text) data. The **file** set works with hercules' standard `FILE` value
-(base64 content plus a file name/content type), deriving object keys from the
-file name — so a file downloaded from S3 can be piped directly into, say, an
-HTTP upload, and vice versa. Pick the set that matches the data you have.
 
 ### Object functions (raw data, explicit key)
 
@@ -29,16 +33,18 @@ HTTP upload, and vice versa. Pick the set that matches the data you have.
 | Function | Description |
 |----------|-------------|
 | `uploadFiles` | Upload one or more `FILE` values, creating or overwriting them. Each file's key is its own name, optionally under a `KeyPrefix`. |
-| `downloadFile` | Download an object's content as a `FILE` value (base64), plus metadata. |
-| `deleteFile` | Delete a file. |
+| `downloadFile` | Store the object as a project file and return its `FILE` reference and metadata. |
+| `deleteFile` | Delete the S3 key. The stored project file is unaffected. |
 | `listFiles` | List files in a bucket, optionally filtered by prefix. |
 | `createFilePresignedUrl` | Generate a temporary signed URL for direct GET or PUT access. |
 
-## Configuration
+## ENV
 
 Set `HERCULES_AQUILA_URL` (default `localhost:50051`), `HERCULES_AUTH_TOKEN`
 and `HERCULES_ACTION_ID` (default `s3-action`) to connect to Aquila. These
 take precedence over the legacy `AQUILA_URL`, `AUTH_TOKEN` and `ACTION_ID` names.
+
+## Setup
 
 Provide both S3 credentials or leave both empty to use the AWS SDK's default
 credential provider chain (environment variables, shared credentials or an IAM
@@ -69,8 +75,8 @@ generate from. `S3_OBJECT_CONTENT`'s `File` field reuses hercules' built-in
 
 ## Testing locally
 
-Unit tests run with `npm test`. The integration tests run every function against a real
-S3-compatible server when `S3_TEST_ENDPOINT` is set:
+Unit tests run with `npm test`. The integration tests exercise S3 over HTTP with a test project store
+when `S3_TEST_ENDPOINT` is set:
 
 ```sh
 docker run --rm -d --name s3-test -p 9190:9090 -e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=test-bucket adobe/s3mock

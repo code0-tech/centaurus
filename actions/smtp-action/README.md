@@ -1,12 +1,13 @@
 # SMTP Action
 
-Send emails through any SMTP server from a Hercules flow. Built on
-[nodemailer](https://nodemailer.com/), the de-facto standard SMTP client for
-Node.js.
+Send emails through any SMTP server from a flow, built on nodemailer.
 
-This action is function-only (like the GLS and Twilio actions) — it exposes
-functions to send mail and build attachments, and does not register any
-triggers.
+Select one or more project files in `sendEmailWithAttachments`. The action checks
+their availability before sending and streams each attachment using its current name
+and MIME type. For example, take `downloadFile.File` from S3 and put it in a one-item
+list. To send a message without attachments, use `sendEmail`.
+
+For a local build, first [prepare the file SDK](../../docs/file-migration.md#local-build).
 
 ## Configuration
 
@@ -21,6 +22,8 @@ Configured via the action's `ConfigurationDefinition`s:
 | `password` | TEXT | no | Password for SMTP AUTH. |
 | `from_address` | TEXT | no | Default `From` used when a function call omits it, e.g. `Acme <no-reply@example.com>`. |
 
+## ENV
+
 Beyond the shared Hercules variables (`HERCULES_AUTH_TOKEN`,
 `HERCULES_AQUILA_URL`, `HERCULES_ACTION_ID`, `HERCULES_SDK_VERSION`), no
 provider-specific environment variables are required — SMTP credentials are
@@ -30,17 +33,12 @@ supplied through the configuration above.
 
 | Identifier | Signature | Description |
 |---|---|---|
-| `sendEmail` | `(To, Subject, Text, Html?, From?, Cc?, Bcc?, ReplyTo?): SMTP_SEND_RESULT` | Send a plain-text (and optionally HTML) email. `To`/`Cc`/`Bcc` are comma-separated address lists. |
-| `sendEmailWithAttachments` | `(To, Subject, Text, Attachments, Html?, From?, Cc?, Bcc?): SMTP_SEND_RESULT` | Send an email with one or more attachments built via `createAttachment`. |
-| `createAttachment` | `(Filename, Content, ContentType?, Encoding?): SMTP_ATTACHMENT` | Build an attachment object. Use `base64` encoding for binary files. |
+| `sendEmail` | `(Recipients, Subject, Text, Html?, From?, CarbonCopy?, Bcc?, ReplyTo?): SMTP_SEND_RESULT` | Send plain text with optional HTML. |
+| `sendEmailWithAttachments` | `(Recipients, Subject, Text, Attachments, Html?, From?, CarbonCopy?, Bcc?): SMTP_SEND_RESULT` | Attach a list of stored project files. |
 
 ## Data types
 
-- `SMTP_SEND_RESULT` — normalized nodemailer `SentMessageInfo`: `messageId`,
-  `accepted`, `rejected`, `response`, `envelope`.
-- `SMTP_ENVELOPE` — the SMTP envelope (`from`, `to`) used for delivery.
-- `SMTP_ATTACHMENT` — `filename`, `content`, optional `contentType` and
-  `encoding`.
+`SMTP_SEND_RESULT` contains `messageId`, `accepted`, `rejected`, `response`, `from` and `to`.
 
 ## Provider setup
 

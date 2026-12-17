@@ -1,6 +1,7 @@
 import "reflect-metadata"
 import { setTimeout as wait } from "node:timers/promises"
-import { Action, CodeZeroEvent, isExportMode } from "@code0-tech/hercules"
+import { action } from "./action.js";
+import { CodeZeroEvent, isExportMode } from "@code0-tech/hercules"
 
 import { SlackAppTokenDataType, SlackBotTokenDataType } from "./data_types/slackTokens.js"
 import { SlackEmbedDataType, SlackEmbedFieldDataType } from "./data_types/slackEmbed.js"
@@ -33,17 +34,6 @@ import { SlackMessagePosted } from "./events/slackMessagePosted.js"
 import { SlackReactionAdded } from "./events/slackReactionAdded.js"
 import { SlackSlashCommand } from "./events/slackSlashCommand.js"
 import { SlackSocketManager } from "./socketMode.js"
-
-const action = new Action(
-    process.env.HERCULES_ACTION_ID ?? process.env.ACTION_ID ?? "slack-action",
-    process.env.HERCULES_SDK_VERSION ?? process.env.VERSION ?? "1.0.0",
-    process.env.HERCULES_AQUILA_URL ?? process.env.AQUILA_URL ?? "localhost:50051",
-    "code0-tech",
-    "tabler:brand-slack",
-    "Send messages and files, manage channels and start flows from Slack events and slash commands.",
-    [{ code: "en-US", content: "Slack" }],
-    []
-)
 
 action.registerDataTypeClass(SlackBotTokenDataType)
 action.registerDataTypeClass(SlackAppTokenDataType)

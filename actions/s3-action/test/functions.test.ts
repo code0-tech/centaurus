@@ -1,4 +1,8 @@
 import "reflect-metadata";
+import { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
+import { RuntimeError } from "@code0-tech/hercules";
+import { projectFiles } from "./projectFiles.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { S3Client } from "@aws-sdk/client-s3";
 import { ConfigManager, type FunctionContext } from "@code0-tech/hercules";
@@ -30,7 +34,8 @@ const context: FunctionContext = {
     matchedConfig: configs.get(1n)!,
     executeFlow: async () => null,
 };
-const file = { fileName: "a.bin", contentType: "application/octet-stream", valueType: "base64" as const, value: "AP8=" };
+const bytes = Buffer.from([0, 255]);
+const mime = "application/octet-stream";
 
 // Use the promise overload of send, not its callback overload.
 const client: { send(command: { input: unknown }): Promise<unknown> } = S3Client.prototype;
@@ -39,6 +44,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("Hercules result serialization", () => {
     it("returns serializable writes when the bucket has no version IDs or delete markers", async () => {
         vi.spyOn(client, "send").mockResolvedValue({});
+        const file = projectFiles().save("a.bin", mime, bytes);
         const results = [
             await new UploadObjectFunction().run(context, "a.txt", "hello"),
             await new UploadFilesFunction().run(context, [file]),
@@ -49,12 +55,16 @@ describe("Hercules result serialization", () => {
     });
 
     it("handles absent download metadata for binary and text objects", async () => {
-        vi.spyOn(client, "send").mockResolvedValue({
-            Body: { transformToByteArray: async () => Uint8Array.of(0, 255), transformToString: async () => "hello" },
-        });
+        const files = projectFiles();
+        vi.spyOn(client, "send")
+            .mockResolvedValueOnce({ Body: Readable.from([bytes]) })
+            .mockResolvedValueOnce({ Body: { transformToString: async () => "hello" } });
         const binary = await new DownloadFileFunction().run(context, "dir/a.bin");
         const text = await new DownloadObjectFunction().run(context, "a.txt");
-        expect(binary.File).toStrictEqual(file);
+        expect(binary.File).toMatchObject({ fileName: "a.bin", id: 1, contentType: mime, size: 2 });
+        expect(files.bytes(binary.File.id)).toEqual(bytes);
+        expect(binary.File).not.toHaveProperty("value");
+        expect(files.write).toHaveBeenCalledWith(expect.objectContaining({ onConflict: "rename" }));
         expect(text.Data).toBe("hello");
         expect(() => constructValue([binary, text])).not.toThrow();
     });
@@ -75,11 +85,52 @@ describe("Hercules result serialization", () => {
     }
 });
 
-it("validates every filename before starting any upload", async () => {
+it("rejects a missing file anywhere in the batch before sending a PUT", async () => {
+    const files = projectFiles();
+    const file = files.save("a.bin", mime, bytes);
     const send = vi.spyOn(client, "send").mockResolvedValue({});
-    await expect(new UploadFilesFunction().run(context, [file, { ...file, fileName: "" }]))
-        .rejects.toMatchObject({ code: "S3_MISSING_FILE_NAME" });
+    await expect(new UploadFilesFunction().run(context, [file, { ...file, id: 9 }]))
+        .rejects.toMatchObject({ code: "S3_FILE_UNAVAILABLE" });
     expect(send).not.toHaveBeenCalled();
+    expect(files.read).not.toHaveBeenCalled();
+});
+
+it("streams a download back to S3 using current project metadata, including empty files", async () => {
+    const files = projectFiles();
+    const original = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+    const bodies: Buffer[] = [];
+    const send = vi.spyOn(client, "send")
+        .mockResolvedValueOnce({ Body: Readable.from([original]), ContentType: "application/pdf", ETag: "revision" })
+        .mockImplementation(async command => {
+            bodies.push(await buffer((command.input as { Body: Readable }).Body));
+            return {};
+        });
+    const result = await new DownloadFileFunction().run(context, "dir/a.pdf");
+    expect(result.ETag).toBe("revision");
+    const stale = { ...result.File, fileName: "old.bin", contentType: mime, size: 1 };
+    const empty = files.save("empty", mime, Buffer.alloc(0));
+    const written = await new UploadFilesFunction().run(context, [stale, empty], "archive");
+    expect(written.map(item => item.Key)).toEqual(["archive/a.pdf", "archive/empty"]);
+    expect(send.mock.calls[1][0].input).toMatchObject({ ContentType: "application/pdf", ContentLength: 256 });
+    expect(bodies).toEqual([original, Buffer.alloc(0)]);
+});
+
+it("preserves storage errors and closes an unconsumed S3 stream", async () => {
+    const body = Readable.from([bytes]);
+    vi.spyOn(client, "send").mockResolvedValue({ Body: body });
+    const denied = new RuntimeError("AQ-FILE-0003", "not available");
+    projectFiles().write.mockRejectedValueOnce(denied);
+    await expect(new DownloadFileFunction().run(context, "a.bin")).rejects.toBe(denied);
+    expect(body.destroyed).toBe(true);
+});
+
+it("rejects folder markers and missing response bodies without storing empty files", async () => {
+    const files = projectFiles();
+    const send = vi.spyOn(client, "send").mockResolvedValue({});
+    await expect(new DownloadFileFunction().run(context, "folder/")).rejects.toMatchObject({ code: "S3_INVALID_FILE_NAME" });
+    expect(send).not.toHaveBeenCalled();
+    await expect(new DownloadFileFunction().run(context, "folder/a")).rejects.toMatchObject({ code: "S3_DOWNLOAD_FILE_FAILED" });
+    expect(files.write).not.toHaveBeenCalled();
 });
 
 for (const signer of [new CreateFilePresignedUrlFunction(), new CreateObjectPresignedUrlFunction()]) {

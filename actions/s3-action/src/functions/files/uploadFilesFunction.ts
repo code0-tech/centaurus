@@ -1,3 +1,4 @@
+import { action } from "../../action.js";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import type { File } from "@code0-tech/hercules";
 import {
@@ -9,6 +10,7 @@ import {
     Identifier,
     Name,
     Parameter,
+    RuntimeError,
     Signature,
 } from "@code0-tech/hercules";
 import { definedFields, getS3Client, resolveBucket, resolveObjectKey, toRuntimeError } from "../../helpers.js";
@@ -22,7 +24,7 @@ import { S3Object, S3ObjectSchema } from "../../data_types/s3Object.js";
 @Documentation({
     code: "en-US",
     content:
-        "Uploads one or more files (standard hercules FILE values: base64 content plus a file name and optional content type) to S3, creating them or overwriting existing objects with the same key. Each file's key is its own name, optionally placed under `KeyPrefix` (e.g. `reports/`). To upload raw data at an explicit key, use `Upload object` instead.",
+        "Streams project files to S3 using their current names under the optional KeyPrefix. An existing object with the same key is overwritten. Use Upload object for raw text at an explicit key.",
 })
 @Description({
     code: "en-US",
@@ -61,41 +63,46 @@ import { S3Object, S3ObjectSchema } from "../../data_types/s3Object.js";
 export class UploadFilesFunction {
     async run(context: FunctionContext, Files: File<string>[], KeyPrefix?: string, Bucket?: string): Promise<S3Object[]> {
         const bucket = resolveBucket(context, Bucket);
-        // Resolve every key before starting a PUT so a bad filename cannot cause a partial upload.
-        const uploads = (Files ?? []).map((file) => ({
-            file,
-            key: resolveObjectKey(file.fileName, KeyPrefix),
-        }));
-        const client = getS3Client(context);
-
-        try {
-            return await Promise.all(
-                uploads.map(async ({ file, key }) => {
-                    const body = Buffer.from(file.value, "base64");
-                    // `file.contentType` is generic/unknown at the schema level (hercules'
-                    // FILE value doesn't parameterize it), but it's a string at runtime.
-                    const contentType = typeof file.contentType === "string" ? file.contentType : undefined;
-
-                    const result = await client.send(
-                        new PutObjectCommand({
-                            Bucket: bucket,
-                            Key: key,
-                            Body: body,
-                            ...(contentType ? { ContentType: contentType } : {}),
-                        })
-                    );
-
-                    return S3ObjectSchema.parse(definedFields({
-                        Key: key,
-                        Bucket: bucket,
-                        ETag: result.ETag,
-                        Location: `${bucket}/${key}`,
-                        VersionId: result.VersionId,
-                    }));
-                })
-            );
-        } catch (error) {
-            throw toRuntimeError("S3_UPLOAD_FILES_FAILED", error);
+        if (!Array.isArray(Files) || !Files.length || Files.some(file => !Number.isSafeInteger(file?.id) || file.id < 1)) {
+            throw new RuntimeError("S3_INVALID_FILE", "Choose one or more stored project files.");
         }
+
+        // Check the entire batch before the first PUT. Only storage can tell us the current file name.
+        const uploads = [];
+        for (const { id } of Files) {
+            const file = await action.files.getFile(id);
+            if (!file || (file.expiresAt != null && Number(file.expiresAt) <= Date.now())) {
+                throw new RuntimeError("S3_FILE_UNAVAILABLE", "A selected project file is no longer available.");
+            }
+            uploads.push({ id, key: resolveObjectKey(file.fileName, KeyPrefix) });
+        }
+
+        const client = getS3Client(context, "stream");
+        const results: S3Object[] = [];
+        for (const { id, key } of uploads) {
+            const { content, metadata } = await action.files.downloadStream(id);
+            try {
+                const result = await client.send(new PutObjectCommand({
+                    Bucket: bucket,
+                    Key: key,
+                    Body: content,
+                    ContentLength: Number(metadata.byteSize),
+                    ContentType: metadata.contentType,
+                }));
+                results.push(S3ObjectSchema.parse(definedFields({
+                    Key: key,
+                    Bucket: bucket,
+                    ETag: result.ETag,
+                    Location: `${bucket}/${key}`,
+                    VersionId: result.VersionId,
+                })));
+            } catch (error) {
+                if (error instanceof RuntimeError) throw error;
+                throw toRuntimeError("S3_UPLOAD_FILES_FAILED", error);
+            } finally {
+                content.destroy();
+            }
+        }
+        return results;
     }
 }

@@ -36,19 +36,22 @@ describe("S3ObjectSchema", () => {
 });
 
 describe("S3ObjectContentSchema", () => {
-    it("parses a representative get-object result with a base64 FILE value", () => {
+    it("parses a representative get-object result with a project FILE reference", () => {
         const parsed = S3ObjectContentSchema.parse({
             Key: "reports/2026-11-01.json",
             Bucket: "my-bucket",
             File: {
                 contentType: "application/json",
                 fileName: "2026-11-01.json",
-                valueType: "base64",
-                value: Buffer.from('{"status":"ok"}').toString("base64"),
+                id: 12, size: 15, checksum: "sha256:example",
             },
             ContentLength: 16,
         });
-        expect(Buffer.from(parsed.File.value, "base64").toString("utf-8")).toEqual('{"status":"ok"}');
+        expect(parsed.File.id).toBe(12);
+        expect(parsed.File).not.toHaveProperty("value");
+        expect(S3ObjectContentSchema.safeParse({
+            ...parsed, File: { fileName: "old.txt", contentType: "text/plain", valueType: "base64", value: "eA==" },
+        }).success).toBe(false);
     });
 });
 
