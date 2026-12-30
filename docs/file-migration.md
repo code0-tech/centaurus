@@ -43,11 +43,11 @@ still run as independent services. The built-ins use the current project and exe
 
 | Old identifier | Taurus function | Parameters in order |
 | --- | --- | --- |
-| `createTextFile` | `std::file::create_text` | `content, path, content_type?, on_conflict?` |
-| `createJsonFile` | `std::file::create_json` | `value, path, on_conflict?` |
+| `createTextFile` | `std::file::create` | `content, path, content_type?, on_conflict?` |
+| `createJsonFile` | `std::file::create` | `content, path, content_type?, on_conflict?`. Pass serialized JSON text as `content` and a path ending in `.json`. |
 | `fetchUrlToFile` | `std::file::fetch_url` | `url, file_name?` |
-| `readTextFile` | `std::file::read_text` | `file` |
-| `readJsonFile` | `std::file::read_json` | `file` |
+| `readTextFile` | `std::file::read` | `file`. Returns text. |
+| `readJsonFile` | `std::file::read` | `file`. Returns text. Parse it if you need a JSON value. |
 | `getFileByPath` | `std::file::by_path` | `path` |
 | `getFilePath` | `std::file::path` | `file` |
 | `pathExists` | `std::file::exists` | `path` |
@@ -62,7 +62,7 @@ still run as independent services. The built-ins use the current project and exe
 | `moveFolder` | `std::folder::move` | `path, destination` |
 | `deleteFolder` | `std::folder::delete` | `path, recursive?` |
 
-A trailing `?` marks an optional input. For `createTextFile`, use the old `FileName` as `path`.
+A trailing `?` marks an optional input. When creating a text file, use the old `FileName` as `path`.
 Map `OnConflict` to `on_conflict`, `NewName` to `new_name` and `ContentType` to `content_type`.
 The other names follow the table in the same order. Keep the S3 `deleteFile` operation unchanged.
 The file metadata getters `std::file::size`, `std::file::content_type` and `std::file::name`
