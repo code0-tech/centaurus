@@ -120,21 +120,16 @@ These are additive proposals. None of these three actions currently requires the
 
 ## Local build
 
-This branch uses local packages until the stored FILE definition, Hercules file client and matching
-Tucana protocol are released together. The original Hercules 1.9.0 lockfiles still used embedded data.
-The tarballs are ignored by Git and must be prepared before a clean install or a Docker build.
-
-Start with a built Hercules TypeScript checkout on the file branch, its generated stored FILE definitions
-and its matching Tucana package installed. From the Centaurus root, run the following commands.
+The three actions use the published Hercules 1.10.0 and Tucana 1.1.1. Hercules 1.9.0 and older still
+use embedded file data. From the Centaurus root, run the following commands.
 
 ```sh
-node scripts/prepare-file-sdk.mjs ../hercules/ts
 for name in s3 slack smtp; do
-  (cd "actions/$name-action" && npm install && npm run typecheck && npm run build && npm test) || exit 1
+  (cd "actions/$name-action" && npm ci && npm run typecheck && npm run build && npm test) || exit 1
 done
 ```
 
-Use `npm ci` for repeat installs with the same tarballs and lockfiles. The S3 integration suite is opt-in.
+The S3 integration suite is opt-in.
 Set `S3_TEST_ENDPOINT` to an isolated local S3-compatible service with a disposable bucket.
 The tests write and delete objects. Slack tests substitute the upload client and SMTP tests use a
 local MIME encoder. Test live vendor permissions separately in an authorized test workspace.
@@ -163,12 +158,11 @@ Use the checklist below to separate SDK release work from changes that affect sa
 
 ## Rollout checklist
 
-- [ ] Publish the compatible protocol, generated FILE definitions and SDK. Check that `fileSchema` exports
+- [x] Publish the compatible protocol, generated FILE definitions and SDK. Check that `fileSchema` exports
   the stored fields and that both the runtime and action packages agree on `FILE`.
-- [ ] Replace both `file:vendor/` dependencies in all three packages with released versions and regenerate
-  their lockfiles. Remove temporary vendor copies, Docker copy steps and the preparation script. Run
-  clean installs, type checks, builds, tests, action lint and offline metadata exports.
-- [ ] Resolve the action lint findings before release. Local SDK pins fail dependency parity. S3 and
+- [x] Use the released packages in all three actions, without local tarballs.
+- [ ] Resolve the action lint findings before release. The other actions still
+  use Hercules `^1.9.0`, which fails dependency parity. S3 and
   SMTP have older identifiers, parameter casing and error handling. Changing those identifiers or
   parameter names requires flow migration. Review the existing icon warnings separately.
 - [ ] Deploy compatible storage and gateway services, then Aquila with Taurus file authorization.
